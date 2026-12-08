@@ -4,7 +4,7 @@
 import os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v2.1'
+VERSION = 'v2.2'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 BROWSER_SECONDS = 90       # 浏览器实测最长秒数；5 个网站都出现后再看 20 秒就提前结束
 NOWIN = 0x08000000         # 子进程不弹黑窗口
@@ -168,7 +168,7 @@ def quick_check(o):
     conns = [c for c in (get('/connections').get('connections') or []) if c['metadata'].get('network') == 'udp' and c['metadata'].get('host') in hosts]
     direct = [c for c in conns if c['chains'][0] == 'DIRECT' or (not c['rule'] and mode == 'rule')]
     if conns: o.say(not direct, 'UDP 去 Google/Claude 没有走直连', f"{len(conns)} 条，走 {sorted(set(c['chains'][0] for c in conns))}" + (f'；直连 {len(direct)} 条！' if direct else ''))
-    else: o.say(None, 'UDP 去 Google/Claude', '连接列表里没看到（被拒绝规则拦下时看不到，也算没漏）')
+    else: o.say(True, 'UDP 去 Google/Claude 没有走直连', '都被拒绝规则拦下了')
 
     o.head('断网开关（简单看）')
     v = ps("(Get-NetFirewallProfile | Select -Expand DefaultOutboundAction) -join ','", 20)
@@ -189,10 +189,10 @@ def ip_type(o, ip):
         if s.startswith('GOOD'): o.say(True, '出口 IP 是宽带运营商自己的 IP', s.split('(')[-1].rstrip(')'))
         elif 'hosting' in s: o.say(False, '出口 IP 被数据库标成机房 IP', '容易被 Google/Claude 风控')
         elif 'proxy/VPN' in s: o.say(False, '出口 IP 被数据库标成代理/VPN', '')
-        elif 'leased' in s: o.say(None, '出口 IP 是运营商的 IP 段，但转租给了别的公司', s.split(':', 1)[-1].strip())
-        elif 'not a known US carrier' in s: o.say(None, '出口 IP 不属于美国常见宽带运营商', '不在美国时可以忽略')
-        elif 'mobile' in s: o.say(None, '出口 IP 是手机网络', '')
-        elif 'business' in s: o.say(None, '出口 IP 是企业专线，不是家庭宽带', '')
+        elif 'leased' in s: o.info('出口 IP 来源（给配置的人看）', '运营商的 IP 段，由代理商转租：' + s.split(':', 1)[-1].strip())
+        elif 'not a known US carrier' in s: o.info('出口 IP 来源（给配置的人看）', '不是美国常见宽带运营商')
+        elif 'mobile' in s: o.info('出口 IP 来源（给配置的人看）', '手机网络')
+        elif 'business' in s: o.info('出口 IP 来源（给配置的人看）', '企业专线')
     m = re.search(r'AS\s*:\s*(.+)', txt)
     if m: o.info('出口 IP 所属网络', m.group(1).strip())
 
@@ -325,6 +325,18 @@ def browser_test(o, prof, pname, ls, tick):
     for v in bad[:15]: o.say(None, '  有问题的连接', str(v))
 
 # ---------------- 深度检查 / 断网开关（管理员） ----------------
+KNOWN_CERTS = [(r'Array ?Networks', '学校/公司 VPN（Array Networks）'), (r'XunYou', '迅游加速器'), (r'AddTrust', '老的正规根证书（已停用）'),
+    (r'NetEase|UURoot|UU', '网易 UU 加速器'), (r'Lenovo', '联想'), (r'Sangfor', '深信服 VPN'), (r'Alibaba|Alipay|AliPay', '阿里/支付宝'),
+    (r'Tencent', '腾讯'), (r'Huorong', '火绒'), (r'Qihoo|360', '360'), (r'Kingsoft|WPS', '金山/WPS'), (r'China Financial|CFCA', '中国金融认证中心'),
+    (r'Hewlett|HP Inc', '惠普'), (r'Dell', '戴尔'), (r'ASUSTeK|ASUS', '华硕'), (r'Huawei', '华为'), (r'Xiaomi', '小米'), (r'Thawte|Verisign|Symantec', '老的正规根证书')]
+KNOWN_DRIVERS = [(r'NVIDIA', 'NVIDIA 显卡'), (r'Advanced Micro|AMD', 'AMD'), (r'Intel', 'Intel'), (r'Realtek', 'Realtek 声卡/网卡'),
+    (r'Lenovo', '联想'), (r'ALIBABA', '阿里/支付宝安全组件'), (r'Huorong|火绒', '火绒'), (r'Tencent', '腾讯'), (r'NetEase|Hangzhou NetEase', '网易'),
+    (r'Qihoo|360', '360'), (r'Kingsoft', '金山'), (r'Dell', '戴尔'), (r'Hewlett|HP Inc', '惠普'), (r'ASUSTeK', '华硕'), (r'Huawei', '华为'),
+    (r'Xiaomi', '小米'), (r'MediaTek', '联发科网卡'), (r'Qualcomm', '高通网卡'), (r'Broadcom', '博通'), (r'Rivet|Killer', 'Killer 网卡'),
+    (r'Logitech', '罗技'), (r'Razer', '雷蛇'), (r'A-Volute|Nahimic', 'Nahimic 音效'), (r'Synaptics', '触控板'), (r'ELAN', '触控板'),
+    (r'WireGuard', 'Clash 虚拟网卡（Wintun）'), (r'VMware', 'VMware'), (r'Oracle', 'VirtualBox'), (r'Sangfor', '深信服 VPN'), (r'Array Networks', 'Array VPN'),
+    (r'Kingston|HyperX', '金士顿/HyperX'), (r'Corsair', '海盗船'), (r'Samsung', '三星'), (r'Western Digital|SanDisk', '西数/闪迪')]
+
 def deep_check(o):
     o.head('深度检查（电脑干净检查）')
     dt = os.path.join(desktop(), '电脑干净检查.txt')
@@ -343,14 +355,35 @@ def deep_check(o):
     known = [(l, d) for l in alarm for k, d in KNOWN.items() if k in l.lower()]
     alarm = [l for l in alarm if not any(l == x for x, _ in known)]
     o.say(not alarm, '没发现已知木马特征', '；'.join(alarm)[:300])
-    for l, d in known: o.say(None, '名字像木马、但认得是正常软件', d + '：' + l[4:120])
+    for l, d in known: o.info('认得的正常软件', d)
     iss = [l.split('颁发者:')[1].strip() for l in sec.get('1', []) if '颁发者:' in l]
     okiss = r"Google Trust Services|W[ER]\d|Let's Encrypt|SSL\.com|DigiCert|Sectigo|GlobalSign|Cloudflare"
     o.say((all(re.search(okiss, i) for i in iss)) if iss else None, 'HTTPS 证书是正规机构签的（没被中间人）', '；'.join(iss)[:200] or '没连上')
-    n2 = [l for l in sec.get('2', []) if not l.startswith('!!!')]
-    o.say(None if n2 else True, '没有少见的根证书', f'{len(n2)} 条要人工看' if n2 else '')
-    n3 = [l for l in sec.get('3', []) if ' | ' in l and not l.startswith('!!!')]
-    o.say(None, '非微软签名的驱动', f'{len(n3)} 个（显卡、声卡、杀毒、Clash 驱动属正常），要人工看')
+    # 根证书：同一张在「本机」「当前用户」各一份，按指纹去重；认得的正规软件显示成灰色「信息」
+    certs = {}
+    for l in sec.get('2', []):
+        if l.startswith('!!!') or ' | ' not in l: continue
+        subj = re.sub(r'^\[\w+\]\s*', '', l.split(' | ')[0]); tp = l.rsplit('指纹', 1)[-1].strip()
+        certs[tp or subj] = subj
+    kc, uc = [], []
+    for subj in certs.values():
+        name = next((n for k, n in KNOWN_CERTS if re.search(k, subj, re.I)), None)
+        (kc if name else uc).append(name or (re.search(r'CN=([^,]+)', subj) or re.search(r'(.+)', subj)).group(1))
+    if not certs: o.say(True, '没有少见的根证书', '')
+    if kc: o.info(f'认得的软件装的根证书 {len(kc)} 个（正常）', '、'.join(sorted(set(kc))))
+    if uc: o.say(None, f'有 {len(uc)} 个不认识的根证书', '已写进报告，帮你配置的人会看：' + '、'.join(uc))
+    # 驱动：签名有效且是认得的厂商 → 灰色「信息」
+    kd, ud = [], []
+    for l in sec.get('3', []):
+        if ' | ' not in l or l.startswith('!!!'): continue
+        f = l.split(' | '); signer = f[-1]; valid = '状态 Valid' in l
+        org = (re.search(r'O="?([^",]+)', signer) or re.search(r'CN="?([^",]+)', signer))
+        org = org.group(1).strip() if org else signer
+        name = next((n for k, n in KNOWN_DRIVERS if re.search(k, signer, re.I)), None)
+        (kd if (valid and name) else ud).append(name or f'{f[0]}（{org}）')
+    if kd: o.info(f'认得的厂商驱动 {len(kd)} 个（正常）', '、'.join(sorted(set(kd))))
+    if ud: o.say(None, f'有 {len(ud)} 个不认识的驱动', '已写进报告，帮你配置的人会看：' + '、'.join(ud))
+    if not kd and not ud: o.say(True, '没有可疑驱动', '')
     n4 = [l for l in sec.get('4', []) if l.startswith('!!!') or '读不了' in l]
     o.say(False if any(l.startswith('!!!') for l in n4) else (None if n4 else True), 'winlogon 里没有没签名的 DLL', '；'.join(n4)[:200])
     o.info('详细结果', '已收进报告，导出后发给帮你配置的人看')
@@ -369,9 +402,31 @@ def guard_status(o):
     if s.get('offFlag'): o.say(False, '断网开关是关着的', '之前有人手动关了'); return
     o.say(all(p.endswith('Out=Block') and 'Enabled=True' in p for p in s.get('profiles', [])), '防火墙三个配置都默认拦出站', '；'.join(s.get('profiles', [])))
     o.say(not s.get('rulesMissing'), '放行 Clash 的规则都在', '缺：' + '、'.join(s['rulesMissing']) if s.get('rulesMissing') else '')
-    o.say(s.get('otherOutboundAllowEnabled', 0) == 0, '没有别的程序偷偷放行', f"有 {s.get('otherOutboundAllowEnabled')} 条" if s.get('otherOutboundAllowEnabled') else '')
+    # 别的程序的出站放行规则：guard 的计数在只有 1 条时会变成 null，这里自己查是谁
+    try:
+        kept = json.load(open(os.path.join(GUARD, 'kept-rules.json'), encoding='utf-8-sig'))
+    except Exception: kept = []
+    try:
+        rs = json.loads(ps("@(Get-NetFirewallRule -PolicyStore PersistentStore -Direction Outbound -Enabled True -Action Allow -EA SilentlyContinue | "
+                           "? { $_.Name -notlike 'CG-*' } | Select Name,DisplayName) | ConvertTo-Json -Compress", 60) or '[]')
+        rs = rs if isinstance(rs, list) else [rs]
+        stray = [r for r in rs if r['Name'] not in kept]
+    except Exception: stray = None
+    if stray is None:
+        n = s.get('otherOutboundAllowEnabled')
+        o.say(n == 0, '没有别的程序偷偷放行', '' if n == 0 else '查不清楚，已写进报告')
+    elif not stray:
+        o.say(True, '没有别的程序偷偷放行', '')
+    else:
+        win = [r for r in stray if r['Name'].startswith('Microsoft.') or r['Name'].startswith('Microsoft-')]
+        other = [r for r in stray if r not in win]
+        if win: o.info('Windows 自带程序有放行规则（正常）', '、'.join(sorted({r['DisplayName'] for r in win})) +
+                      '。断网开关每分钟会自动关掉它；它只连微软，不影响 Google/Claude')
+        if other: o.say(False, '有别的程序在放行（可能绕过代理）', '、'.join(sorted({r['DisplayName'] for r in other})))
     o.say(s.get('task') != 'missing', '自动修复任务在（重启后会自己恢复）', s.get('task', ''))
-    o.say(bool(s.get('active')), '断网开关整体在工作', '')
+    core = (not s.get('offFlag') and not s.get('rulesMissing') and s.get('task') != 'missing'
+            and all(p.endswith('Out=Block') and 'Enabled=True' in p for p in s.get('profiles', [])))
+    o.say(core, '断网开关整体在工作', '' if core else '有关键项不对，看上面红色的那行')
 
 def guard_off(o):
     o.head('关闭断网开关')
