@@ -1,0 +1,504 @@
+# 代理自检 v2（2026-12-08 Claude 写）。Windows + Clash Verge Rev（Mihomo），带界面，打包成 exe 给顾客用。
+# 合并：代理体检.py v1.2、电脑干净检查_只读.ps1、查IP\check-ip.ps1（只调用）、断线自查的分段判定、断网开关 guard status / off。
+# 规矩：默认只读；不 DELETE /connections；不切跳板、不选 DIRECT；会改东西的只有「关闭断网开关」，要二次确认；报告里打码凭据。
+import os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
+import http.server, secrets
+
+VERSION = 'v2.0'
+NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
+BROWSER_SECONDS = 90       # 浏览器实测最长秒数；5 个网站都出现后再看 20 秒就提前结束
+NOWIN = 0x08000000         # 子进程不弹黑窗口
+
+HERE = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
+def script(name):
+    p = os.path.join(HERE, '脚本', name)
+    if os.path.exists(p): return p
+    src = {'check-ip.ps1': r'..\..\查IP\check-ip.ps1', '电脑干净检查_只读.ps1': r'..\..\电脑干净检查_只读.ps1'}[name]
+    return os.path.normpath(os.path.join(HERE, src))
+GUARD = r'C:\ProgramData\clash-guard'
+
+def desktop():
+    buf = ctypes.create_unicode_buffer(260)
+    if ctypes.windll.shell32.SHGetFolderPathW(None, 0x10, None, 0, buf) == 0: return buf.value
+    return os.path.join(os.path.expanduser('~'), 'Desktop')
+
+# ---------------- Clash 控制接口（只读） ----------------
+CFG = os.path.expandvars(r'%APPDATA%\io.github.clash-verge-rev.clash-verge-rev\clash-verge.yaml')
+SECRET = ['']
+def api():
+    s = open(CFG, encoding='utf-8').read()
+    m = re.search(r'^external-controller:\s*["\']?([^"\'\s]+)', s, re.M)
+    if not m or not m.group(1): raise RuntimeError('external-controller 没开')
+    k = re.search(r'^secret:\s*["\']?([^"\'\n]*)', s, re.M)
+    SECRET[0] = k.group(1).strip() if k else ''
+    return 'http://' + m.group(1), {'Authorization': 'Bearer ' + SECRET[0]}
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # 不走系统代理
+def get(path, timeout=10):
+    base, h = api()
+    return json.load(OPENER.open(urllib.request.Request(base + path, headers=h), timeout=timeout))
+def q(name): return urllib.parse.quote(name)
+def delay(proxy, url, ms=5000):
+    try: return get(f'/proxies/{q(proxy)}/delay?timeout={ms}&url={q(url)}', ms / 1000 + 3)['delay']
+    except Exception: return None
+
+def run(cmd, timeout=60, enc='utf-8'):
+    try:
+        r = subprocess.run(cmd, capture_output=True, timeout=timeout, creationflags=NOWIN)
+        return r.stdout.decode(enc, 'replace').strip()
+    except Exception: return ''
+def ps(cmd, timeout=60):
+    return run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
+                '[Console]::OutputEncoding=[Text.Encoding]::UTF8;' + cmd], timeout)
+def curl(url): return run(['curl.exe', '-s', '--noproxy', '*', '--max-time', '15', url], 25)
+
+def mask(t):
+    t = re.sub(r'([a-zA-Z0-9]+://)[^:@\s/]+:[^@\s/]+@', r'\1***:***@', t)
+    t = re.sub(r'(?i)((?:password|passwd|username|user|secret|token)\s*[=:]\s*)\S+', r'\1***', t)
+    if SECRET[0]: t = t.replace(SECRET[0], '***')
+    return t
+
+# ---------------- 管理员运行（弹 Windows 确认框，等结果） ----------------
+def run_elevated(ps1, args='', extra_after='', timeout=300):
+    """以管理员身份跑一个 ps1，返回 (输出文本, 退出码)；用户点了「否」返回 (None, None)。"""
+    # 不用 tempfile.mkdtemp：3.12 起它只给当前权限访问，管理员写进去的结果普通权限读不了
+    d = os.path.join(tempfile.gettempdir(), 'ProxySelfCheck', secrets.token_hex(6)); os.makedirs(d, exist_ok=True)
+    out, done, wrap = os.path.join(d, 'out.txt'), os.path.join(d, 'done.txt'), os.path.join(d, 'wrap.ps1')
+    body = (f"$ErrorActionPreference='Continue'\n"
+            f"try {{ & '{ps1}' {args} *>&1 | Out-File -FilePath '{out}' -Encoding utf8 -Width 400 }} catch {{ \"出错: $_\" | Out-File -FilePath '{out}' -Encoding utf8 -Append }}\n"
+            f"$code = $LASTEXITCODE\n{extra_after}\n"
+            f"\"$code\" | Out-File -FilePath '{done}' -Encoding ascii\n")
+    open(wrap, 'w', encoding='utf-8-sig').write(body)
+    r = ctypes.windll.shell32.ShellExecuteW(None, 'runas', 'powershell.exe',
+                                            f'-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{wrap}"', None, 0)
+    if r <= 32: return None, None
+    end = time.time() + timeout
+    while time.time() < end and not os.path.exists(done): time.sleep(1)
+    time.sleep(0.5)
+    txt = open(out, encoding='utf-8-sig', errors='replace').read() if os.path.exists(out) else ''
+    code = open(done).read().strip() if os.path.exists(done) else '超时'
+    return txt, code
+
+# ---------------- 各项检查：每个函数用 say(结果, 名称, 详情) / head(标题) 输出 ----------------
+class Out:
+    def __init__(self, emit): self.emit, self.fails = emit, []
+    def say(self, ok, name, detail=''):
+        if ok is False: self.fails.append(name)
+        self.emit(('ok' if ok is True else 'bad' if ok is False else 'note'), name, detail)
+    def head(self, t): self.emit('head', t, '')
+    def info(self, name, detail=''): self.emit('info', name, detail)
+
+def quick_check(o):
+    o.head('Clash')
+    cfg = None
+    for i in range(6):
+        try: cfg = get('/configs'); break
+        except Exception as e:
+            err = repr(e)[:200]
+            if 'external-controller' in str(e) or isinstance(e, FileNotFoundError):
+                o.say(False, '连不上 Clash 控制接口', '打开 Clash Verge → 设置 → 「外部控制」打开'); return None
+            time.sleep(5)
+    if not cfg:
+        o.say(False, 'Clash 没在运行', '打开 Clash Verge，等 1 分钟后再点「快速体检」（' + err + '）'); return None
+    mode = cfg.get('mode', '').lower()
+    o.say(mode == 'rule', '运行模式是「规则」', cfg.get('mode'))
+    o.say((cfg.get('tun') or {}).get('enable') is True, '虚拟网卡（TUN）开着', str((cfg.get('tun') or {}).get('enable')))
+
+    o.head('规则')
+    rules = get('/rules')['rules']
+    idx = lambda pred: next((i for i, r in enumerate(rules) if pred(r)), -1)
+    EXIT = rules[-2]['proxy'] if len(rules) >= 2 and rules[-2]['type'] == 'Match' else None
+    geo = idx(lambda r: r['type'] == 'GeoSite' and 'geolocation-!cn' in r['payload'] and r['proxy'] != 'REJECT')
+    udp = idx(lambda r: r['type'] == 'AND' and 'udp' in r['payload'].lower() and r['proxy'] == 'REJECT')
+    cn = idx(lambda r: r['type'] in ('RuleSet', 'GeoSite', 'GeoIP') and r['proxy'] == 'DIRECT' and 'cn' in r['payload'].lower() and '!cn' not in r['payload'].lower())
+    o.say(geo >= 0 and udp == geo + 1 and (cn < 0 or udp < cn), '海外 UDP 拒绝规则位置正确', f'海外名单第 {geo+1} 条，UDP 拒绝第 {udp+1} 条，国内名单第 {cn+1} 条')
+    o.say(EXIT not in (None, 'DIRECT', 'REJECT') and rules[-1]['type'] == 'Match' and rules[-1]['proxy'] == 'REJECT',
+          '最后两条是「其余走出口」和「兜底拒绝」', str([(r['type'], r['proxy']) for r in rules[-2:]]))
+
+    o.head('策略组')
+    g = get('/proxies/GLOBAL')['now']
+    o.say(g != 'DIRECT', 'GLOBAL 没有选直连', g)
+    if EXIT:
+        ex = get('/proxies/' + q(EXIT))
+        o.say('DIRECT' not in ex.get('all', []), f'出口组「{EXIT}」里没有直连', '当前：' + str(ex.get('now')))
+        cur, chain = ex.get('now'), [EXIT]
+        for _ in range(5):
+            if not cur: break
+            chain.append(cur); p = get('/proxies/' + q(cur))
+            if p.get('type') not in ('Selector', 'URLTest', 'Fallback', 'LoadBalance'): break
+            cur = p.get('now')
+        o.info('出口链路', ' → '.join(chain))
+        for name in ('跳板', '前置机场'):
+            try: o.info(f'「{name}」当前选的是', get('/proxies/' + q(name))['now'])
+            except Exception: pass
+
+    o.head('出口 IP')
+    exit_ip = None
+    j = None
+    for u in ('https://ipinfo.io/json', 'https://ipinfo.io/json', 'http://ip-api.com/json/?fields=query,countryCode,isp'):
+        try:
+            j = json.loads(curl(u)); j = {'ip': j.get('ip') or j.get('query'), 'country': j.get('country') or j.get('countryCode'), 'org': j.get('org') or j.get('isp')}
+            if j['ip']: break
+        except Exception: j = None
+    try:
+        exit_ip = j['ip']; c = j['country']
+        o.say(c not in (None, 'CN', 'HK', 'MO'), '出口 IP 在海外', f"{exit_ip} {c} {j.get('org') or ''}")
+        if NOT_EXIT_IPS: o.say(exit_ip not in NOT_EXIT_IPS, '出口 IP 不是不该出现的那些', exit_ip)
+    except Exception:
+        o.say(False, '出口 IP', '查不到（海外可能还没通，等 1 分钟再试）')
+    o.info('国内网站看到的是本地 IP（正常）', curl('https://myip.ipip.net')[:60])
+    v6 = curl('https://api64.ipify.org')
+    o.say(':' not in v6, '没有暴露本地 IPv6', v6 or '（无返回）')
+    if exit_ip: ip_type(o, exit_ip)
+
+    o.head('DNS 和 UDP')
+    hosts = ['www.google.com', 'accounts.google.com', 'claude.ai', 'www.youtube.com']
+    def fip(h):
+        try: return socket.gethostbyname(h)
+        except Exception: return None
+    fips = {h: fip(h) for h in hosts}
+    o.say(all(ip and ip.startswith('198.18.') for ip in fips.values()), 'DNS 都交给了 Clash（198.18 开头的假地址）', ', '.join(f'{h}={ip}' for h, ip in fips.items()))
+    for h, ip in fips.items():
+        if not ip: continue
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            for _ in range(3): s.sendto(os.urandom(1200), (ip, 443))
+            s.close()
+        except Exception: pass
+    time.sleep(2)
+    conns = [c for c in (get('/connections').get('connections') or []) if c['metadata'].get('network') == 'udp' and c['metadata'].get('host') in hosts]
+    direct = [c for c in conns if c['chains'][0] == 'DIRECT' or (not c['rule'] and mode == 'rule')]
+    if conns: o.say(not direct, 'UDP 去 Google/Claude 没有走直连', f"{len(conns)} 条，走 {sorted(set(c['chains'][0] for c in conns))}" + (f'；直连 {len(direct)} 条！' if direct else ''))
+    else: o.say(None, 'UDP 去 Google/Claude', '连接列表里没看到（被拒绝规则拦下时看不到，也算没漏）')
+
+    o.head('断网开关（简单看）')
+    v = ps("(Get-NetFirewallProfile | Select -Expand DefaultOutboundAction) -join ','", 20)
+    o.say('Allow' not in v and 'Block' in v, '防火墙默认拦截出站（断网开关在工作）', v or '查不到')
+
+    other_proxies(o, cfg)
+    segments(o, EXIT)
+    return cfg
+
+def ip_type(o, ip):
+    txt = run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script('check-ip.ps1'), ip], 60)
+    if not txt: o.say(None, '出口 IP 类型', '查不到'); return
+    for line in txt.splitlines():
+        s = line.strip()
+        if s.startswith('ip-api :') or s.startswith('ISP') or s.startswith('AS'): pass
+        if not s.startswith('- '): continue
+        s = s[2:]
+        if s.startswith('GOOD'): o.say(True, '出口 IP 是宽带运营商自己的 IP', s.split('(')[-1].rstrip(')'))
+        elif 'hosting' in s: o.say(False, '出口 IP 被数据库标成机房 IP', '容易被 Google/Claude 风控')
+        elif 'proxy/VPN' in s: o.say(False, '出口 IP 被数据库标成代理/VPN', '')
+        elif 'leased' in s: o.say(None, '出口 IP 是运营商的 IP 段，但转租给了别的公司', s.split(':', 1)[-1].strip())
+        elif 'not a known US carrier' in s: o.say(None, '出口 IP 不属于美国常见宽带运营商', '不在美国时可以忽略')
+        elif 'mobile' in s: o.say(None, '出口 IP 是手机网络', '')
+        elif 'business' in s: o.say(None, '出口 IP 是企业专线，不是家庭宽带', '')
+    m = re.search(r'AS\s*:\s*(.+)', txt)
+    if m: o.info('出口 IP 所属网络', m.group(1).strip())
+
+def other_proxies(o, cfg):
+    o.head('别的代理 / VPN')
+    MINE = {'clash-verge', 'clash-verge-service', 'verge-mihomo', 'verge-mihomo-alpha'}
+    KEYS = ('clash', 'mihomo', 'v2ray', 'xray', 'sing-box', 'singbox', 'nekoray', 'nekobox', 'hiddify', 'shadowsocks', 'trojan',
+            'flclash', 'karing', 'letsvpn', '快连', 'astrill', 'expressvpn', 'nordvpn', 'surfshark', 'protonvpn', 'mullvad', 'openvpn',
+            'wireguard', 'lantern', 'psiphon', 'outline', 'ikuuu', 'hysteria', 'tuic', 'naive')
+    names = set()
+    for line in run(['tasklist', '/fo', 'csv', '/nh'], 30, 'gbk').splitlines():
+        n = line.split('","')[0].strip('"').lower()
+        n = n[:-4] if n.endswith('.exe') else n
+        if n not in MINE and any(k in n for k in KEYS): names.add(n)
+    o.say(not names, '没有别的代理/VPN 软件在运行', '、'.join(sorted(names)) if names else '')
+    try:
+        ad = json.loads(ps("Get-NetAdapter | ? Status -eq 'Up' | Select Name,InterfaceDescription | ConvertTo-Json", 30) or '[]')
+        ad = ad if isinstance(ad, list) else [ad]
+        vpn = [f"{a['Name']}（{a['InterfaceDescription']}）" for a in ad if a['Name'] != 'Mihomo' and 'Meta Tunnel' not in a['InterfaceDescription']
+               and re.search(r'TAP|WireGuard|Wintun|VPN|Tunnel|TUN\b|Tailscale|ZeroTier', a['InterfaceDescription'], re.I)]
+        o.say(not vpn, '没有别的虚拟网卡在用', '、'.join(vpn))
+    except Exception: o.say(None, '虚拟网卡', '查不到')
+    try:
+        k = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\Microsoft\Windows\CurrentVersion\Internet Settings')
+        def rv(n):
+            try: return winreg.QueryValueEx(k, n)[0]
+            except OSError: return None
+        en, srv, pac = rv('ProxyEnable'), rv('ProxyServer') or '', rv('AutoConfigURL') or ''
+        port = str((cfg or {}).get('mixed-port') or '')
+        bad = (en and port and not srv.endswith(':' + port)) or (pac and port not in pac)
+        o.say(None if bad else True, '系统代理没有被别的软件占用', f'开关={en} 地址={srv or "无"} PAC={pac or "无"}（本机 Clash 端口 {port}）')
+    except Exception: pass
+
+def segments(o, EXIT):
+    o.head('分段测速（哪一段坏了）')
+    G204 = 'https://www.gstatic.com/generate_204'
+    T = {'国内': ('DIRECT', 'https://www.aliyun.com/'), '国外对照1': ('DIRECT', 'https://www.debian.org/'),
+         '国外对照2': ('DIRECT', 'https://www.cam.ac.uk/')}
+    try: get('/proxies/' + q('跳板')); T['跳板'] = ('跳板', G204)
+    except Exception: pass
+    if EXIT: T['出口'] = (EXIT, G204); T['Claude'] = (EXIT, 'https://claude.ai/favicon.ico')
+    gw = None
+    out = run(['route', 'print', '-4', '0.0.0.0'], 10, 'gbk')
+    gws = [l.split()[2] for l in out.splitlines() if l.strip().startswith('0.0.0.0') and len(l.split()) >= 5]
+    gws = [g for g in gws if g[0].isdigit() and not g.startswith('198.18.')]
+    gw = gws[0] if gws else None
+    rounds = []
+    for _ in range(5):
+        r = {}
+        th = [threading.Thread(target=lambda k=k, v=v: r.__setitem__(k, delay(*v))) for k, v in T.items()]
+        [t.start() for t in th]; [t.join() for t in th]
+        p = run(['ping', '-n', '1', '-w', '1000', gw], 5, 'gbk') if gw else ''
+        m = re.search(r'[=<](\d+)ms', p)
+        r['Wi-Fi/网线'] = int(m.group(1)) if m and 'TTL' in p.upper() else None
+        rounds.append(r); time.sleep(1)
+    show = lambda v: '断' if v is None else f'{v}ms'
+    for k in ['Wi-Fi/网线'] + list(T):
+        o.info(k, ' '.join(show(r.get(k)) for r in rounds))
+    bad = lambda k: k in rounds[0] and sum(r.get(k) is None for r in rounds) >= 3
+    if bad('Wi-Fi/网线') or bad('国内'): v, ok = '连国内都在断 → 是 Wi-Fi 或宽带的问题，跟代理无关。重连 Wi-Fi、重启路由器或换手机热点试试。', False
+    elif bad('国外对照1') and bad('国外对照2') and (bad('跳板') or bad('出口')): v, ok = '国外对照网站也在断 → 是宽带出国线路在堵，不是代理的问题。等一会儿或换手机热点。', False
+    elif bad('跳板'): v, ok = '只有跳板这段在断 → 跳板（VPS 或机场节点）有问题，告诉帮你配置的人。', False
+    elif bad('出口'): v, ok = '跳板是好的，出口那段在断 → 住宅 IP 那边的问题，告诉帮你配置的人。', False
+    elif bad('Claude'): v, ok = '线路都好，只有 Claude 连不上 → 可能是 Claude 自己的问题，等一会儿再试。', None
+    else: v, ok = '各段都正常。', True
+    o.say(ok, '分段结论', v)
+
+# ---------------- 浏览器实测 ----------------
+CHROME = next((c for c in (os.path.expandvars(r'%ProgramFiles%\Google\Chrome\Application\chrome.exe'),
+                           os.path.expandvars(r'%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe'),
+                           os.path.expandvars(r'%LocalAppData%\Google\Chrome\Application\chrome.exe')) if os.path.exists(c)), None)
+UD = os.path.expandvars(r'%LocalAppData%\Google\Chrome\User Data')
+def chrome_profiles():
+    try:
+        ls = json.load(open(os.path.join(UD, 'Local State'), encoding='utf-8'))
+        info = (ls.get('profile') or {}).get('info_cache') or {}
+        last = (ls.get('profile') or {}).get('last_used') or 'Default'
+        return [(d, info[d].get('name', d)) for d in info], last, ls
+    except Exception:
+        return [], None, {}
+
+def chrome_settings(o, prof, ls):
+    doh = (ls.get('dns_over_https') or {}).get('mode', '')
+    try:
+        pref = json.load(open(os.path.join(UD, prof, 'Preferences'), encoding='utf-8'))
+        doh = ((pref.get('dns_over_https') or {}).get('mode')) or doh
+    except Exception: pass
+    o.say(doh != 'secure', 'Chrome 没开「安全 DNS」', doh or '默认（关）')
+    bad = []
+    for mf in glob.glob(os.path.join(UD, prof, 'Extensions', '*', '*', 'manifest.json')):
+        try:
+            m = json.load(open(mf, encoding='utf-8-sig'))
+            perms = [str(p) for p in (m.get('permissions') or []) + (m.get('optional_permissions') or [])]
+            if 'proxy' in perms:
+                n = m.get('name', '')
+                bad.append(n if not n.startswith('__MSG') else os.path.basename(os.path.dirname(os.path.dirname(mf))))
+        except Exception: pass
+    o.say(None if bad else True, '没有能改代理的 Chrome 插件', '、'.join(sorted(set(bad))) + ('（如果是 SwitchyOmega/VPN 插件，请关掉）' if bad else ''))
+
+SUF = ('google.com', 'googleapis.com', 'gstatic.com', 'youtube.com', 'ytimg.com', 'googlevideo.com', 'claude.ai', 'claude.com', 'anthropic.com', 'claudeusercontent.com')
+def browser_test(o, prof, pname, ls, tick):
+    o.head('浏览器实测')
+    if not CHROME:
+        o.say(False, '浏览器实测', '没找到 Chrome（只认 Chrome），实测没做。装好 Chrome 再测'); return
+    try: get('/configs')
+    except Exception: o.say(False, '浏览器实测', 'Clash 控制接口连不上，先点「快速体检」看原因'); return
+    o.info('用的 Chrome 用户', pname or '默认')
+    if prof: chrome_settings(o, prof, ls)
+    URLS = ('https://www.google.com', 'https://accounts.google.com', 'https://www.youtube.com', 'https://claude.ai', 'https://claude.com')
+    for u in URLS:
+        try: subprocess.Popen([CHROME] + ([f'--profile-directory={prof}'] if prof else []) + [u]); time.sleep(3)
+        except Exception: pass
+    NEED = ('www.google.com', 'accounts.google.com', 'www.youtube.com', 'claude.ai', 'claude.com')
+    hit = lambda h: any(h == s or h.endswith('.' + s) for s in SUF)
+    seen, end, all_at = {}, time.time() + BROWSER_SECONDS, None
+    while time.time() < end:
+        if all_at is None and all(any(v[0] == n for v in seen.values()) for n in NEED):
+            all_at = time.time(); end = min(end, all_at + 20)
+        try:
+            for c in get('/connections').get('connections') or []:
+                m = c['metadata']; h = m.get('host') or ''
+                if hit(h): seen[c['id']] = (h, m.get('network'), c['chains'][0] if c['chains'] else '', c.get('rule', ''))
+        except Exception: pass
+        tick(f'浏览器实测中：还剩 {int(end - time.time())} 秒，已看到 {len(seen)} 条相关连接')
+        time.sleep(2)
+    bad = [v for v in seen.values() if v[2] == 'DIRECT' or not v[3]]
+    nt = sum(1 for v in seen.values() if v[1] == 'tcp')
+    if not seen: o.say(None, '浏览器实测', '一条相关连接都没看到，可能网页没打开，再测一次')
+    else: o.say(not bad, '打开 Google/Claude 时 0 条直连', f'共 {len(seen)} 条（TCP {nt}、UDP {len(seen)-nt}），走 {sorted(set(v[2] for v in seen.values()))}' + (f'；直连/没命中规则 {len(bad)} 条！' if bad else ''))
+    for v in bad[:15]: o.say(None, '  有问题的连接', str(v))
+
+# ---------------- 深度检查 / 断网开关（管理员） ----------------
+def deep_check(o):
+    o.head('深度检查（电脑干净检查）')
+    dt = os.path.join(desktop(), '电脑干净检查.txt')
+    txt, code = run_elevated(script('电脑干净检查_只读.ps1'), timeout=600)
+    if txt is None: o.say(None, '深度检查', '你在 Windows 弹窗里点了「否」，没做。要做就再点一次，弹窗里点「是」'); return
+    body = open(dt, encoding='utf-8-sig', errors='replace').read() if os.path.exists(dt) else txt
+    try: os.remove(dt)   # 内容已收进报告，免得桌面多一个文件
+    except Exception: pass
+    sec, cur = {}, None
+    for line in body.splitlines():
+        m = re.match(r'== (\d)\.', line.strip())
+        if m: cur = m.group(1); sec[cur] = []; continue
+        if cur and line.strip(): sec[cur].append(line.strip())
+    KNOWN = {'uunetfilter': '网易 UU 加速器的驱动，正常'}   # 名字撞上木马特征词、但其实是正常软件的
+    alarm = [l for v in sec.values() for l in v if l.startswith('!!!')]
+    known = [(l, d) for l in alarm for k, d in KNOWN.items() if k in l.lower()]
+    alarm = [l for l in alarm if not any(l == x for x, _ in known)]
+    o.say(not alarm, '没发现已知木马特征', '；'.join(alarm)[:300])
+    for l, d in known: o.say(None, '名字像木马、但认得是正常软件', d + '：' + l[4:120])
+    iss = [l.split('颁发者:')[1].strip() for l in sec.get('1', []) if '颁发者:' in l]
+    okiss = r"Google Trust Services|W[ER]\d|Let's Encrypt|SSL\.com|DigiCert|Sectigo|GlobalSign|Cloudflare"
+    o.say((all(re.search(okiss, i) for i in iss)) if iss else None, 'HTTPS 证书是正规机构签的（没被中间人）', '；'.join(iss)[:200] or '没连上')
+    n2 = [l for l in sec.get('2', []) if not l.startswith('!!!')]
+    o.say(None if n2 else True, '没有少见的根证书', f'{len(n2)} 条要人工看' if n2 else '')
+    n3 = [l for l in sec.get('3', []) if ' | ' in l and not l.startswith('!!!')]
+    o.say(None, '非微软签名的驱动', f'{len(n3)} 个（显卡、声卡、杀毒、Clash 驱动属正常），要人工看')
+    n4 = [l for l in sec.get('4', []) if l.startswith('!!!') or '读不了' in l]
+    o.say(False if any(l.startswith('!!!') for l in n4) else (None if n4 else True), 'winlogon 里没有没签名的 DLL', '；'.join(n4)[:200])
+    o.info('详细结果', '已收进报告，导出后发给帮你配置的人看')
+    o.emit('raw', body, '')
+
+def guard_status(o):
+    o.head('断网开关状态')
+    g = os.path.join(GUARD, 'guard.ps1')
+    if not os.path.exists(g):
+        v = ps("(Get-NetFirewallProfile | Select -Expand DefaultOutboundAction) -join ','", 20)
+        o.say(None, '这台电脑没装断网开关', '防火墙默认出站：' + (v or '查不到')); return
+    txt, code = run_elevated(g, '-Mode status', timeout=120)
+    if txt is None: o.say(None, '断网开关状态', '你在 Windows 弹窗里点了「否」，没查。'); return
+    try: s = json.loads(txt[txt.index('{'): txt.rindex('}') + 1])
+    except Exception: o.say(None, '断网开关状态', '看不懂返回结果：' + txt[:300]); return
+    if s.get('offFlag'): o.say(False, '断网开关是关着的', '之前有人手动关了'); return
+    o.say(all(p.endswith('Out=Block') and 'Enabled=True' in p for p in s.get('profiles', [])), '防火墙三个配置都默认拦出站', '；'.join(s.get('profiles', [])))
+    o.say(not s.get('rulesMissing'), '放行 Clash 的规则都在', '缺：' + '、'.join(s['rulesMissing']) if s.get('rulesMissing') else '')
+    o.say(s.get('otherOutboundAllowEnabled', 0) == 0, '没有别的程序偷偷放行', f"有 {s.get('otherOutboundAllowEnabled')} 条" if s.get('otherOutboundAllowEnabled') else '')
+    o.say(s.get('task') != 'missing', '自动修复任务在（重启后会自己恢复）', s.get('task', ''))
+    o.say(bool(s.get('active')), '断网开关整体在工作', '')
+
+def guard_off(o):
+    o.head('关闭断网开关')
+    f = os.path.join(GUARD, 'off.ps1')
+    if not os.path.exists(f): o.say(None, '关闭断网开关', '这台电脑没装断网开关，不用关'); return
+    txt, code = run_elevated(f, timeout=300)
+    if txt is None: o.say(None, '关闭断网开关', '你在 Windows 弹窗里点了「否」，没关。'); return
+    o.say(code == '0', '断网开关已关闭，防火墙恢复原样', '' if code == '0' else f'有步骤没成功（代码 {code}），把报告发给帮你配置的人')
+    o.emit('raw', txt, '')
+
+# ---------------- 界面：本机 127.0.0.1 小网页服务 + Edge 独立窗口（不用第三方 exe/dll，智能应用控制不拦） ----------------
+ORDER = ['quick', 'browser', 'deep', 'guard', 'off']
+TITLE = {'quick': '快速体检', 'browser': '浏览器实测', 'deep': '深度检查', 'guard': '断网开关状态', 'off': '关闭断网开关'}
+TAGW = {'ok': '通过', 'bad': '失败', 'note': '注意', 'info': '信息'}
+
+class Api:
+    def __init__(self):
+        self.res, self.busy, self.status, self.ver = {}, None, '', 0
+        self.profs, self.last, self.ls = chrome_profiles()
+        self.lock = threading.Lock()
+    def info(self):
+        return {'version': VERSION, 'chrome': bool(CHROME), 'last': self.last,
+                'profiles': [{'dir': d, 'name': n} for d, n in self.profs]}
+    def start(self, key, prof=None):
+        if self.busy: return False
+        fn = {'quick': quick_check, 'deep': deep_check, 'guard': guard_status, 'off': guard_off}.get(key)
+        args = ()
+        if key == 'browser':
+            if not CHROME: return False
+            pname = next((n for d, n in self.profs if d == prof), '默认')
+            fn, args = browser_test, (prof, pname, self.ls, self.tick)
+        self.busy = key; self.status = f'正在做「{TITLE[key]}」，请稍等，不要关窗口……'
+        r = self.res[key] = {'lines': [], 'fails': [], 'time': time.strftime('%H:%M:%S'), 'done': False}
+        def emit(kind, a, b):
+            with self.lock: r['lines'].append((kind, a, b)); self.ver += 1
+        def work():
+            o = Out(emit)
+            try: fn(o, *args)
+            except Exception as e: o.say(False, '程序出错', repr(e)[:300])
+            with self.lock:
+                r['fails'], r['done'] = o.fails, True; self.busy = None
+                self.status = f'「{TITLE[key]}」做完了。'; self.ver += 1
+        threading.Thread(target=work, daemon=True).start()
+        return True
+    def tick(self, t):
+        with self.lock: self.status = t; self.ver += 1
+    def poll(self, ver):
+        with self.lock:
+            if ver == self.ver: return None
+            secs = []
+            for k in ORDER:
+                r = self.res.get(k)
+                if not r: continue
+                secs.append({'key': k, 'title': TITLE[k], 'time': r['time'], 'done': r['done'], 'fails': len(r['fails']),
+                             'lines': [[kind, mask(str(a)), mask(str(b))] for kind, a, b in r['lines']]})
+            return {'ver': self.ver, 'busy': self.busy, 'status': self.status, 'sections': secs, 'summary': self.summary()}
+    def summary(self):
+        fails = [f for k in ORDER if k in self.res for f in self.res[k]['fails']]
+        done = [TITLE[k] for k in ORDER if k in self.res and self.res[k]['done'] and k != 'off']
+        if not done and not fails: return {'kind': 'idle', 'text': '先点「快速体检」，大约 1 分钟。'}
+        if fails: return {'kind': 'bad', 'text': f'有 {len(fails)} 项失败：{"、".join(fails[:5])}{"……" if len(fails) > 5 else ""}',
+                          'sub': '先别登录 Google / Claude。点「导出报告」，把桌面上的文件发给帮你配置的人。'}
+        if 'browser' not in self.res: return {'kind': 'ok', 'text': '目前做过的检查全部通过', 'sub': '建议再做一次「浏览器实测」。'}
+        return {'kind': 'ok', 'text': '全部通过', 'sub': '可以正常用浏览器和 Claude。'}
+    def report_text(self):
+        sm = self.summary()
+        L = [f'代理自检报告 {VERSION}  {time.strftime("%Y-%m-%d %H:%M:%S")}  电脑名 {os.environ.get("COMPUTERNAME", "")}',
+             '结论：' + sm['text'] + ('。' + sm['sub'] if sm.get('sub') else ''), '']
+        for k in ORDER:
+            r = self.res.get(k)
+            if not r: continue
+            L.append(f"■ {TITLE[k]}（{r['time']}）")
+            for kind, a, b in r['lines']:
+                if kind == 'head': L.append(f'\n【{a}】')
+                elif kind == 'raw': L.append(str(a).rstrip())
+                else: L.append(f'[{TAGW[kind]}] {a}' + (f'：{b}' if b else ''))
+            L.append('')
+        return mask('\n'.join(L))
+    def export(self):
+        if not self.res: return {'ok': False, 'msg': '还没有结果，先做「快速体检」。'}
+        fn = os.path.join(desktop(), '代理自检报告_' + time.strftime('%m%d_%H%M') + '.txt')
+        try:
+            open(fn, 'w', encoding='utf-8-sig').write(self.report_text())
+            subprocess.Popen(['explorer', '/select,', fn])
+            return {'ok': True, 'msg': os.path.basename(fn)}
+        except Exception as e: return {'ok': False, 'msg': str(e)}
+
+EDGE = next((e for e in (os.path.expandvars(r'%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe'),
+                         os.path.expandvars(r'%ProgramFiles%\Microsoft\Edge\Application\msedge.exe')) if os.path.exists(e)), None)
+TOKEN = secrets.token_urlsafe(16)
+LAST_SEEN = [time.time()]
+
+def serve(api):
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def send(self, code, body, ctype='application/json; charset=utf-8'):
+            self.send_response(code); self.send_header('Content-Type', ctype); self.send_header('Cache-Control', 'no-store')
+            self.end_headers(); self.wfile.write(body)
+        def do_GET(self):
+            if self.path.split('?')[0] in ('/', '/index.html'):
+                self.send(200, open(os.path.join(HERE, 'ui.html'), 'rb').read(), 'text/html; charset=utf-8')
+            else: self.send(404, b'{}')
+        def do_POST(self):
+            if self.headers.get('X-Token') != TOKEN: return self.send(403, b'{}')
+            m = self.path.strip('/').split('/')[-1]
+            if m not in ('info', 'start', 'poll', 'export'): return self.send(404, b'{}')
+            n = int(self.headers.get('Content-Length') or 0)
+            args = json.loads(self.rfile.read(n) or b'[]') if n else []
+            LAST_SEEN[0] = time.time()
+            try: r = getattr(api, m)(*args)
+            except Exception as e: r = {'error': repr(e)}
+            self.send(200, json.dumps(r, ensure_ascii=False).encode('utf-8'))
+    srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv.server_address[1]
+
+if __name__ == '__main__':
+    ui_api = Api()
+    port = serve(ui_api)
+    url = f'http://127.0.0.1:{port}/#{TOKEN}'
+    if EDGE:
+        prof = os.path.join(os.environ.get('LOCALAPPDATA', tempfile.gettempdir()), 'ProxySelfCheck', 'edge')
+        subprocess.Popen([EDGE, f'--app={url}', f'--user-data-dir={prof}', '--window-size=1060,820',
+                          '--no-first-run', '--no-default-browser-check', '--disable-sync', '--disable-extensions'])
+    else:
+        os.startfile(url)
+    # 窗口关掉后页面不再来问进度，30 秒后自己退出（正在做检查时不退）
+    while True:
+        time.sleep(5)
+        if not ui_api.busy and time.time() - LAST_SEEN[0] > 30: break
