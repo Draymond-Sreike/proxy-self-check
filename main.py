@@ -4,7 +4,7 @@
 import os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v2.0'
+VERSION = 'v2.1'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 BROWSER_SECONDS = 90       # 浏览器实测最长秒数；5 个网站都出现后再看 20 秒就提前结束
 NOWIN = 0x08000000         # 子进程不弹黑窗口
@@ -252,13 +252,13 @@ def segments(o, EXIT):
     for k in ['Wi-Fi/网线'] + list(T):
         o.info(k, ' '.join(show(r.get(k)) for r in rounds))
     bad = lambda k: k in rounds[0] and sum(r.get(k) is None for r in rounds) >= 3
-    if bad('Wi-Fi/网线') or bad('国内'): v, ok = '连国内都在断 → 是 Wi-Fi 或宽带的问题，跟代理无关。重连 Wi-Fi、重启路由器或换手机热点试试。', False
-    elif bad('国外对照1') and bad('国外对照2') and (bad('跳板') or bad('出口')): v, ok = '国外对照网站也在断 → 是宽带出国线路在堵，不是代理的问题。等一会儿或换手机热点。', False
-    elif bad('跳板'): v, ok = '只有跳板这段在断 → 跳板（VPS 或机场节点）有问题，告诉帮你配置的人。', False
-    elif bad('出口'): v, ok = '跳板是好的，出口那段在断 → 住宅 IP 那边的问题，告诉帮你配置的人。', False
+    if bad('Wi-Fi/网线') or bad('国内'): v, ok = '连国内都在断 → 是 Wi-Fi 或宽带的问题，跟代理无关。重连 Wi-Fi、重启路由器或换手机热点试试。', None
+    elif bad('国外对照1') and bad('国外对照2') and (bad('跳板') or bad('出口')): v, ok = '国外对照网站也在断 → 是宽带出国线路在堵，不是代理的问题。等一会儿或换手机热点。', None
+    elif bad('跳板'): v, ok = '只有跳板这段在断 → 跳板（VPS 或机场节点）有问题，告诉帮你配置的人。', None
+    elif bad('出口'): v, ok = '跳板是好的，出口那段在断 → 住宅 IP 那边的问题，告诉帮你配置的人。', None
     elif bad('Claude'): v, ok = '线路都好，只有 Claude 连不上 → 可能是 Claude 自己的问题，等一会儿再试。', None
     else: v, ok = '各段都正常。', True
-    o.say(ok, '分段结论', v)
+    o.say(ok, '分段结论', v + ('（只影响网速，不会泄露）' if ok is None else ''))
 
 # ---------------- 浏览器实测 ----------------
 CHROME = next((c for c in (os.path.expandvars(r'%ProgramFiles%\Google\Chrome\Application\chrome.exe'),
@@ -434,8 +434,10 @@ class Api:
         if not done and not fails: return {'kind': 'idle', 'text': '先点「快速体检」，大约 1 分钟。'}
         if fails: return {'kind': 'bad', 'text': f'有 {len(fails)} 项失败：{"、".join(fails[:5])}{"……" if len(fails) > 5 else ""}',
                           'sub': '先别登录 Google / Claude。点「导出报告」，把桌面上的文件发给帮你配置的人。'}
-        if 'browser' not in self.res: return {'kind': 'ok', 'text': '目前做过的检查全部通过', 'sub': '建议再做一次「浏览器实测」。'}
-        return {'kind': 'ok', 'text': '全部通过', 'sub': '可以正常用浏览器和 Claude。'}
+        notes = sum(1 for k in ORDER if k in self.res for kind, _, _ in self.res[k]['lines'] if kind == 'note')
+        ns = f'有 {notes} 项黄色「注意」（比如网慢、IP 类型），不影响安全，可以看一眼。' if notes else ''
+        if 'browser' not in self.res: return {'kind': 'ok', 'text': '目前没发现会泄露的问题', 'sub': ns + '建议再做一次「浏览器实测」。'}
+        return {'kind': 'ok', 'text': '没发现会泄露的问题，可以正常用', 'sub': ns or '全部通过。'}
     def report_text(self):
         sm = self.summary()
         L = [f'代理自检报告 {VERSION}  {time.strftime("%Y-%m-%d %H:%M:%S")}  电脑名 {os.environ.get("COMPUTERNAME", "")}',

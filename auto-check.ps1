@@ -6,7 +6,7 @@
 # 绝不调用「关闭断网开关」（off）。
 param([string]$Zip = '', [switch]$SkipAdmin)
 $ErrorActionPreference = 'Stop'
-$Url = 'https://github.com/Draymond-Sreike/proxy-self-check/releases/latest/download/ProxySelfCheck_v2.0.zip'
+$Url = 'https://github.com/Draymond-Sreike/proxy-self-check/releases/latest/download/ProxySelfCheck.zip'
 $Desk = [Environment]::GetFolderPath('Desktop')
 $Dir = Join-Path $Desk '代理自检'
 function Say($m) { Write-Host ('[' + (Get-Date -Format HH:mm:ss) + '] ' + $m) }
