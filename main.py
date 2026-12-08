@@ -4,7 +4,7 @@
 import os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v2.2'
+VERSION = 'v2.3'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 BROWSER_SECONDS = 90       # 浏览器实测最长秒数；5 个网站都出现后再看 20 秒就提前结束
 NOWIN = 0x08000000         # 子进程不弹黑窗口
@@ -424,6 +424,8 @@ def guard_status(o):
                       '。断网开关每分钟会自动关掉它；它只连微软，不影响 Google/Claude')
         if other: o.say(False, '有别的程序在放行（可能绕过代理）', '、'.join(sorted({r['DisplayName'] for r in other})))
     o.say(s.get('task') != 'missing', '自动修复任务在（重启后会自己恢复）', s.get('task', ''))
+    if 'otherOutboundAllowEnabled' in s and s['otherOutboundAllowEnabled'] is None:
+        o.info('断网开关脚本是旧版（给配置的人看）', '数数有个小毛病，偶尔误报「没在工作」，不影响拦截；可发修复命令 fix-guard-count')
     core = (not s.get('offFlag') and not s.get('rulesMissing') and s.get('task') != 'missing'
             and all(p.endswith('Out=Block') and 'Enabled=True' in p for p in s.get('profiles', [])))
     o.say(core, '断网开关整体在工作', '' if core else '有关键项不对，看上面红色的那行')
