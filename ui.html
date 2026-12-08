@@ -21,7 +21,7 @@ h1{font-size:19px;margin:0}.ver{color:var(--sub);font-size:12px;margin-left:4px}
 .act .ic{width:34px;height:34px;border-radius:10px;background:var(--blue2);color:var(--blue);display:grid;place-items:center;font-size:17px}
 .act .n{font-weight:700;font-size:15px}.act .d{color:var(--sub);font-size:12px;line-height:1.5}
 .act .badge{position:absolute;top:12px;right:12px;font-size:11px;padding:1px 8px;border-radius:99px;display:none}
-.act .badge.ok{display:block;background:var(--okbg);color:var(--ok)}.act .badge.bad{display:block;background:var(--badbg);color:var(--bad)}
+.act .badge.ok{display:block;background:var(--okbg);color:var(--ok)}.act .badge.skip{display:block;background:#eef0f5;color:#6b7385}.act .badge.bad{display:block;background:var(--badbg);color:var(--bad)}
 .act.admin .ic{background:#f1ecff;color:#6a4cff}
 .act.exp .ic{background:#e7f7f4;color:#0f9b8e}
 .dis .act{opacity:.45;pointer-events:none}
@@ -31,14 +31,14 @@ select{border:none;background:var(--blue2);color:var(--blue);border-radius:99px;
 .link{margin-left:auto;color:var(--bad);font-size:13px;cursor:pointer;padding:6px 12px;border-radius:99px;border:1px solid #f3c9c9;background:#fff}
 .link:hover{background:var(--badbg)}
 .status{display:none;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px 16px;margin-bottom:14px;color:var(--sub)}
-.status.on{display:flex}
+.status.on{display:flex}.status.idle .spin{display:none}.status.idle{color:var(--ok);font-weight:600}
 .spin{width:16px;height:16px;border:2.5px solid var(--blue2);border-top-color:var(--blue);border-radius:50%;animation:sp 0.8s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
 .sec{background:var(--card);border:1px solid var(--line);border-radius:var(--r);margin-bottom:14px;overflow:hidden}
 .sec>.h{display:flex;align-items:center;gap:10px;padding:13px 18px;border-bottom:1px solid var(--line);font-weight:700;font-size:15px}
 .sec>.h .tm{color:var(--sub);font-weight:400;font-size:12px}
 .sec>.h .cnt{margin-left:auto;font-size:12px;font-weight:400;padding:2px 10px;border-radius:99px}
-.cnt.ok{background:var(--okbg);color:var(--ok)}.cnt.bad{background:var(--badbg);color:var(--bad)}.cnt.run{background:var(--blue2);color:var(--blue)}
+.cnt.ok{background:var(--okbg);color:var(--ok)}.cnt.skip{background:#eef0f5;color:#6b7385}.cnt.bad{background:var(--badbg);color:var(--bad)}.cnt.run{background:var(--blue2);color:var(--blue)}
 .grp{padding:6px 18px 4px;color:var(--sub);font-size:12px;font-weight:700;letter-spacing:.5px;margin-top:6px}
 .it{display:flex;gap:12px;padding:7px 18px;align-items:flex-start}
 .it+.it{border-top:1px dashed #eef0f5}
@@ -110,15 +110,15 @@ async function act(k){
 document.querySelectorAll('[data-k]').forEach(e=>e.onclick=()=>act(e.dataset.k));
 function render(s){
   $('acts').classList.toggle('dis',!!s.busy);
-  $('status').classList.toggle('on',!!s.busy);$('st').textContent=s.status;
+  $('status').classList.toggle('on',!!s.status);$('status').classList.toggle('idle',!s.busy);$('st').textContent=(s.busy?'':'✓ ')+s.status;
   const m=s.summary,h=$('hero');h.className='hero '+(m.kind==='idle'?'':m.kind);
   $('dot').textContent=m.kind==='ok'?'✓':m.kind==='bad'?'!':'i';$('ht').textContent=m.text;if(m.sub)$('hs').textContent=m.sub;
   document.querySelectorAll('.act[data-k]').forEach(e=>{const sec=s.sections.find(x=>x.key===e.dataset.k),b=e.querySelector('.badge');if(!b)return;
-    if(sec&&sec.done){b.className='badge '+(sec.fails?'bad':'ok');b.textContent=sec.fails?sec.fails+' 项失败':'通过'}else b.className='badge'});
+    if(sec&&sec.done){b.className='badge '+(sec.skipped?'skip':sec.fails?'bad':'ok');b.textContent=sec.skipped?'没做':sec.fails?sec.fails+' 项失败':'通过'}else b.className='badge'});
   if(!s.sections.length)return;
   let html='';
   for(const sec of s.sections.slice().reverse()){
-    const c=!sec.done?'<span class="cnt run">进行中</span>':sec.fails?`<span class="cnt bad">${sec.fails} 项失败</span>`:'<span class="cnt ok">全部通过</span>';
+    const c=!sec.done?'<span class="cnt run">进行中</span>':sec.skipped?'<span class="cnt skip">没做</span>':sec.fails?`<span class="cnt bad">${sec.fails} 项失败</span>`:'<span class="cnt ok">全部通过</span>';
     html+=`<div class="sec"><div class="h">${esc(sec.title)}<span class="tm">${sec.time}</span>${c}</div>`;
     for(const [k,a,b] of sec.lines){
       if(k==='head')html+=`<div class="grp">${esc(a)}</div>`;

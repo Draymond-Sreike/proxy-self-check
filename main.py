@@ -4,7 +4,7 @@
 import os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v2.3'
+VERSION = 'v2.4'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 BROWSER_SECONDS = 90       # 浏览器实测最长秒数；5 个网站都出现后再看 20 秒就提前结束
 NOWIN = 0x08000000         # 子进程不弹黑窗口
@@ -68,7 +68,10 @@ def run_elevated(ps1, args='', extra_after='', timeout=300):
             f"$code = $LASTEXITCODE\n{extra_after}\n"
             f"\"$code\" | Out-File -FilePath '{done}' -Encoding ascii\n")
     open(wrap, 'w', encoding='utf-8-sig').write(body)
-    r = ctypes.windll.shell32.ShellExecuteW(None, 'runas', 'powershell.exe',
+    owner = ctypes.windll.user32.GetForegroundWindow()   # 顾客刚点卡片，前台就是自检窗口；把它当主人，确认框才会弹到最前面
+    try: ctypes.windll.user32.AllowSetForegroundWindow(-1)
+    except Exception: pass
+    r = ctypes.windll.shell32.ShellExecuteW(owner, 'runas', 'powershell.exe',
                                             f'-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{wrap}"', None, 0)
     if r <= 32: return None, None
     end = time.time() + timeout
@@ -80,7 +83,7 @@ def run_elevated(ps1, args='', extra_after='', timeout=300):
 
 # ---------------- 各项检查：每个函数用 say(结果, 名称, 详情) / head(标题) 输出 ----------------
 class Out:
-    def __init__(self, emit): self.emit, self.fails = emit, []
+    def __init__(self, emit): self.emit, self.fails, self.skipped = emit, [], False
     def say(self, ok, name, detail=''):
         if ok is False: self.fails.append(name)
         self.emit(('ok' if ok is True else 'bad' if ok is False else 'note'), name, detail)
@@ -325,7 +328,7 @@ def browser_test(o, prof, pname, ls, tick):
     for v in bad[:15]: o.say(None, '  有问题的连接', str(v))
 
 # ---------------- 深度检查 / 断网开关（管理员） ----------------
-KNOWN_CERTS = [(r'Array ?Networks', '学校/公司 VPN（Array Networks）'), (r'XunYou', '迅游加速器'), (r'AddTrust', '老的正规根证书（已停用）'),
+KNOWN_CERTS = [(r'Array ?Networks', '学校/公司 VPN（Array Networks）'), (r'EagleCloud', '亿格云（公司办公网软件）'), (r'Ruijie', '锐捷（校园网/公司网认证软件）'), (r'XunYou', '迅游加速器'), (r'AddTrust', '老的正规根证书（已停用）'),
     (r'NetEase|UURoot|UU', '网易 UU 加速器'), (r'Lenovo', '联想'), (r'Sangfor', '深信服 VPN'), (r'Alibaba|Alipay|AliPay', '阿里/支付宝'),
     (r'Tencent', '腾讯'), (r'Huorong', '火绒'), (r'Qihoo|360', '360'), (r'Kingsoft|WPS', '金山/WPS'), (r'China Financial|CFCA', '中国金融认证中心'),
     (r'Hewlett|HP Inc', '惠普'), (r'Dell', '戴尔'), (r'ASUSTeK|ASUS', '华硕'), (r'Huawei', '华为'), (r'Xiaomi', '小米'), (r'Thawte|Verisign|Symantec', '老的正规根证书')]
@@ -334,14 +337,21 @@ KNOWN_DRIVERS = [(r'NVIDIA', 'NVIDIA 显卡'), (r'Advanced Micro|AMD', 'AMD'), (
     (r'Qihoo|360', '360'), (r'Kingsoft', '金山'), (r'Dell', '戴尔'), (r'Hewlett|HP Inc', '惠普'), (r'ASUSTeK', '华硕'), (r'Huawei', '华为'),
     (r'Xiaomi', '小米'), (r'MediaTek', '联发科网卡'), (r'Qualcomm', '高通网卡'), (r'Broadcom', '博通'), (r'Rivet|Killer', 'Killer 网卡'),
     (r'Logitech', '罗技'), (r'Razer', '雷蛇'), (r'A-Volute|Nahimic', 'Nahimic 音效'), (r'Synaptics', '触控板'), (r'ELAN', '触控板'),
-    (r'WireGuard', 'Clash 虚拟网卡（Wintun）'), (r'VMware', 'VMware'), (r'Oracle', 'VirtualBox'), (r'Sangfor', '深信服 VPN'), (r'Array Networks', 'Array VPN'),
+    (r'WireGuard', 'Clash 虚拟网卡（Wintun）'), (r'VMware', 'VMware'), (r'Oracle', 'VirtualBox'), (r'Sangfor', '深信服 VPN'), (r'Array Networks', 'Array VPN'), (r'Shanghai Yiyu|ldplayer', '雷电模拟器'), (r'EagleCloud', '亿格云'), (r'Ruijie', '锐捷'),
     (r'Kingston|HyperX', '金士顿/HyperX'), (r'Corsair', '海盗船'), (r'Samsung', '三星'), (r'Western Digital|SanDisk', '西数/闪迪')]
+
+def ms_root_list():
+    # Windows 自己缓存的「微软认可根证书清单」（自动更新根证书用），里面是各证书的 SHA1 指纹
+    try:
+        k = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'SOFTWARE\Microsoft\SystemCertificates\AuthRoot\AutoUpdate')
+        return winreg.QueryValueEx(k, 'EncodedCtl')[0]
+    except Exception: return b''
 
 def deep_check(o):
     o.head('深度检查（电脑干净检查）')
     dt = os.path.join(desktop(), '电脑干净检查.txt')
     txt, code = run_elevated(script('电脑干净检查_只读.ps1'), timeout=600)
-    if txt is None: o.say(None, '深度检查', '你在 Windows 弹窗里点了「否」，没做。要做就再点一次，弹窗里点「是」'); return
+    if txt is None: o.skipped = True; o.say(None, '深度检查没做成', 'Windows 的确认框没有点「是」（可能点了「否」，也可能弹窗藏在任务栏里没看到、等太久自己关了）。再点一次这张卡片，留意屏幕上或任务栏里闪烁的盾牌图标，点它再点「是」。'); return
     body = open(dt, encoding='utf-8-sig', errors='replace').read() if os.path.exists(dt) else txt
     try: os.remove(dt)   # 内容已收进报告，免得桌面多一个文件
     except Exception: pass
@@ -366,10 +376,16 @@ def deep_check(o):
         subj = re.sub(r'^\[\w+\]\s*', '', l.split(' | ')[0]); tp = l.rsplit('指纹', 1)[-1].strip()
         certs[tp or subj] = subj
     kc, uc = [], []
-    for subj in certs.values():
+    ms = ms_root_list()
+    nms = 0
+    for tp, subj in list(certs.items()):
+        if ms and len(tp) == 40 and bytes.fromhex(tp) in ms: nms += 1; continue
+        cn = (re.search(r'CN=([^,]+)', subj) or re.search(r'(.+)', subj)).group(1).strip()
+        if cn.lower() == os.environ.get('COMPUTERNAME', '').lower(): kc.append('这台电脑自己生成的（远程桌面等用）'); continue
         name = next((n for k, n in KNOWN_CERTS if re.search(k, subj, re.I)), None)
         (kc if name else uc).append(name or (re.search(r'CN=([^,]+)', subj) or re.search(r'(.+)', subj)).group(1))
-    if not certs: o.say(True, '没有少见的根证书', '')
+    if nms: o.info(f'Windows 自带的根证书 {nms} 个（在微软认可清单里，正常）', '')
+    if not kc and not uc: o.say(True, '没有可疑的根证书', '')
     if kc: o.info(f'认得的软件装的根证书 {len(kc)} 个（正常）', '、'.join(sorted(set(kc))))
     if uc: o.say(None, f'有 {len(uc)} 个不认识的根证书', '已写进报告，帮你配置的人会看：' + '、'.join(uc))
     # 驱动：签名有效且是认得的厂商 → 灰色「信息」
@@ -396,7 +412,7 @@ def guard_status(o):
         v = ps("(Get-NetFirewallProfile | Select -Expand DefaultOutboundAction) -join ','", 20)
         o.say(None, '这台电脑没装断网开关', '防火墙默认出站：' + (v or '查不到')); return
     txt, code = run_elevated(g, '-Mode status', timeout=120)
-    if txt is None: o.say(None, '断网开关状态', '你在 Windows 弹窗里点了「否」，没查。'); return
+    if txt is None: o.skipped = True; o.say(None, '断网开关没查成', 'Windows 的确认框没有点「是」（可能点了「否」，也可能弹窗藏在任务栏里没看到、等太久自己关了）。再点一次这张卡片，留意屏幕上或任务栏里闪烁的盾牌图标，点它再点「是」。'); return
     try: s = json.loads(txt[txt.index('{'): txt.rindex('}') + 1])
     except Exception: o.say(None, '断网开关状态', '看不懂返回结果：' + txt[:300]); return
     if s.get('offFlag'): o.say(False, '断网开关是关着的', '之前有人手动关了'); return
@@ -424,8 +440,9 @@ def guard_status(o):
                       '。断网开关每分钟会自动关掉它；它只连微软，不影响 Google/Claude')
         if other: o.say(False, '有别的程序在放行（可能绕过代理）', '、'.join(sorted({r['DisplayName'] for r in other})))
     o.say(s.get('task') != 'missing', '自动修复任务在（重启后会自己恢复）', s.get('task', ''))
-    if 'otherOutboundAllowEnabled' in s and s['otherOutboundAllowEnabled'] is None:
-        o.info('断网开关脚本是旧版（给配置的人看）', '数数有个小毛病，偶尔误报「没在工作」，不影响拦截；可发修复命令 fix-guard-count')
+    try: old = '= (Get-StrayRules).Count' in open(g, encoding='utf-8-sig', errors='replace').read()
+    except Exception: old = False
+    if old: o.info('断网开关脚本是旧版（给配置的人看）', '数数有个小毛病，偶尔误报「没在工作」，不影响拦截；可发修复命令 fix-guard-count')
     core = (not s.get('offFlag') and not s.get('rulesMissing') and s.get('task') != 'missing'
             and all(p.endswith('Out=Block') and 'Enabled=True' in p for p in s.get('profiles', [])))
     o.say(core, '断网开关整体在工作', '' if core else '有关键项不对，看上面红色的那行')
@@ -435,7 +452,7 @@ def guard_off(o):
     f = os.path.join(GUARD, 'off.ps1')
     if not os.path.exists(f): o.say(None, '关闭断网开关', '这台电脑没装断网开关，不用关'); return
     txt, code = run_elevated(f, timeout=300)
-    if txt is None: o.say(None, '关闭断网开关', '你在 Windows 弹窗里点了「否」，没关。'); return
+    if txt is None: o.skipped = True; o.say(None, '断网开关没有关', 'Windows 的确认框没有点「是」，所以什么都没改。'); return
     o.say(code == '0', '断网开关已关闭，防火墙恢复原样', '' if code == '0' else f'有步骤没成功（代码 {code}），把报告发给帮你配置的人')
     o.emit('raw', txt, '')
 
@@ -461,6 +478,7 @@ class Api:
             pname = next((n for d, n in self.profs if d == prof), '默认')
             fn, args = browser_test, (prof, pname, self.ls, self.tick)
         self.busy = key; self.status = f'正在做「{TITLE[key]}」，请稍等，不要关窗口……'
+        if key in ('deep', 'guard', 'off'): self.status += '马上会弹出 Windows「是否允许更改」，请点「是」；没看到的话，点任务栏里闪烁的盾牌图标。'
         r = self.res[key] = {'lines': [], 'fails': [], 'time': time.strftime('%H:%M:%S'), 'done': False}
         def emit(kind, a, b):
             with self.lock: r['lines'].append((kind, a, b)); self.ver += 1
@@ -469,8 +487,8 @@ class Api:
             try: fn(o, *args)
             except Exception as e: o.say(False, '程序出错', repr(e)[:300])
             with self.lock:
-                r['fails'], r['done'] = o.fails, True; self.busy = None
-                self.status = f'「{TITLE[key]}」做完了。'; self.ver += 1
+                r['fails'], r['done'], r['skipped'] = o.fails, True, o.skipped; self.busy = None
+                self.status = (f'「{TITLE[key]}」没做成，可以再点一次。' if o.skipped else f'「{TITLE[key]}」做完了，可以点下一张。'); self.ver += 1
         threading.Thread(target=work, daemon=True).start()
         return True
     def tick(self, t):
@@ -482,19 +500,21 @@ class Api:
             for k in ORDER:
                 r = self.res.get(k)
                 if not r: continue
-                secs.append({'key': k, 'title': TITLE[k], 'time': r['time'], 'done': r['done'], 'fails': len(r['fails']),
+                secs.append({'key': k, 'title': TITLE[k], 'time': r['time'], 'done': r['done'], 'skipped': r.get('skipped', False), 'fails': len(r['fails']),
                              'lines': [[kind, mask(str(a)), mask(str(b))] for kind, a, b in r['lines']]})
             return {'ver': self.ver, 'busy': self.busy, 'status': self.status, 'sections': secs, 'summary': self.summary()}
     def summary(self):
         fails = [f for k in ORDER if k in self.res for f in self.res[k]['fails']]
         done = [TITLE[k] for k in ORDER if k in self.res and self.res[k]['done'] and k != 'off']
+        skip = [TITLE[k] for k in ORDER if k in self.res and self.res[k].get('skipped') and k != 'off']
+        sk = f'「{"、".join(skip)}」没做成，可以再点一次。' if skip else ''
         if not done and not fails: return {'kind': 'idle', 'text': '先点「快速体检」，大约 1 分钟。'}
         if fails: return {'kind': 'bad', 'text': f'有 {len(fails)} 项失败：{"、".join(fails[:5])}{"……" if len(fails) > 5 else ""}',
                           'sub': '先别登录 Google / Claude。点「导出报告」，把桌面上的文件发给帮你配置的人。'}
         notes = sum(1 for k in ORDER if k in self.res for kind, _, _ in self.res[k]['lines'] if kind == 'note')
         ns = f'有 {notes} 项黄色「注意」（比如网慢、IP 类型），不影响安全，可以看一眼。' if notes else ''
-        if 'browser' not in self.res: return {'kind': 'ok', 'text': '目前没发现会泄露的问题', 'sub': ns + '建议再做一次「浏览器实测」。'}
-        return {'kind': 'ok', 'text': '没发现会泄露的问题，可以正常用', 'sub': ns or '全部通过。'}
+        if 'browser' not in self.res: return {'kind': 'ok', 'text': '目前没发现会泄露的问题', 'sub': ns + sk + '建议再做一次「浏览器实测」。'}
+        return {'kind': 'ok', 'text': '没发现会泄露的问题，可以正常用', 'sub': (ns + sk) or '全部通过。'}
     def report_text(self):
         sm = self.summary()
         L = [f'代理自检报告 {VERSION}  {time.strftime("%Y-%m-%d %H:%M:%S")}  电脑名 {os.environ.get("COMPUTERNAME", "")}',
