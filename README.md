@@ -4,7 +4,7 @@
 
 ## 下载和使用
 
-1. 到 [Releases](../../releases/latest) 下载 `代理自检_v2.0.zip`。
+1. 到 [Releases](../../releases/latest) 下载 `ProxySelfCheck_v2.0.zip`。
 2. 右键压缩包 →「全部解压缩」（不要在压缩包里直接双击）。
 3. 双击里面的 `代理自检.exe`（蓝黄色 Python 图标）。Windows 弹安全提示就点「运行」。
 4. 依次点：快速体检 → 浏览器实测 → 深度检查 → 断网开关 → 导出报告，把桌面上的报告文件发给帮你配置的人。
