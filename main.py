@@ -1,10 +1,10 @@
-# 代理自检 v2（2026-12-08 Claude 写）。Windows + Clash Verge Rev（Mihomo），带界面，打包成 exe 给顾客用。
+﻿# 代理自检 v2（2026-12-08 Claude 写）。Windows + Clash Verge Rev（Mihomo），带界面，打包成 exe 给顾客用。
 # 合并：代理体检.py v1.2、电脑干净检查_只读.ps1、查IP\check-ip.ps1（只调用）、断线自查的分段判定、断网开关 guard status / off。
 # 规矩：默认只读；不 DELETE /connections；不切跳板、不选 DIRECT；会改东西的只有「关闭断网开关」，要二次确认；报告里打码凭据。
 import os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v2.4'
+VERSION = 'v2.5'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 BROWSER_SECONDS = 90       # 浏览器实测最长秒数；5 个网站都出现后再看 20 秒就提前结束
 NOWIN = 0x08000000         # 子进程不弹黑窗口
@@ -403,7 +403,21 @@ def deep_check(o):
     n4 = [l for l in sec.get('4', []) if l.startswith('!!!') or '读不了' in l]
     o.say(False if any(l.startswith('!!!') for l in n4) else (None if n4 else True), 'winlogon 里没有没签名的 DLL', '；'.join(n4)[:200])
     o.info('详细结果', '已收进报告，导出后发给帮你配置的人看')
-    o.emit('raw', body, '')
+    # 详细原文第 2 节：去掉微软认可清单里的（上面已算作正常），标题改成和结论一致
+    out, cur2, dropped = [], False, 0
+    for line in body.splitlines():
+        s = line.strip()
+        if re.match(r'== \d\.', s):
+            cur2 = s.startswith('== 2.')
+            if cur2: line = '== 2. Windows 自带清单以外的根证书（微软认可的已省略；认得的软件见上面结论）=='
+        elif cur2 and ' | ' in s and not s.startswith('!!!'):
+            tp = s.rsplit('指纹', 1)[-1].strip()
+            if ms and re.fullmatch(r'[0-9A-Fa-f]{40}', tp) and bytes.fromhex(tp) in ms: dropped += 1; continue
+        out.append(line)
+    if dropped:
+        i = next((k for k, l in enumerate(out) if l.strip().startswith('== 2.')), None)
+        if i is not None: out.insert(i + 1, f'（另有 {dropped} 条是 Windows 自带的，已省略）')
+    o.emit('raw', '\n'.join(out), '')
 
 def guard_status(o):
     o.head('断网开关状态')
