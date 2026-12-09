@@ -4,7 +4,7 @@
 import hashlib, os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v3.5'
+VERSION = 'v3.6'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 BROWSER_SECONDS = 90       # 浏览器实测最长秒数；5 个网站都出现后再看 20 秒就提前结束
 NOWIN = 0x08000000         # 子进程不弹黑窗口
@@ -59,10 +59,12 @@ def mask(t):
 
 # ---------------- 管理员运行（弹 Windows 确认框，等结果） ----------------
 TICK = [None]   # 正在做的那一项的状态栏回调，用来告诉顾客「在等你点是」还是「已经在查」
+LAST_ELEV = ['']
 def run_elevated(ps1, args='', extra_after='', timeout=300):
     """以管理员身份跑一个 ps1，返回 (输出文本, 退出码)；用户点了「否」返回 (None, None)。"""
     # 不用 tempfile.mkdtemp：3.12 起它只给当前权限访问，管理员写进去的结果普通权限读不了
     d = os.path.join(tempfile.gettempdir(), 'ProxySelfCheck', secrets.token_hex(6)); os.makedirs(d, exist_ok=True)
+    LAST_ELEV[0] = d
     out, done, wrap = os.path.join(d, 'out.txt'), os.path.join(d, 'done.txt'), os.path.join(d, 'wrap.ps1')
     body = (f"$ErrorActionPreference='Continue'\n"
             f"try {{ & '{ps1}' {args} *>&1 | Out-File -FilePath '{out}' -Encoding utf8 -Width 400 }} catch {{ \"出错: $_\" | Out-File -FilePath '{out}' -Encoding utf8 -Append }}\n"
@@ -121,26 +123,50 @@ def global_check(o, mode, EXIT):
         if ec[-1] != gc[-1]:
             o.say(None, 'GLOBAL 和出口用的不是同一个节点', f'GLOBAL：{path}；出口：{" → ".join(ec)}。切到「全局」模式时出口 IP 会变，别切全局')
 
-def global_direct_log(n=5, days=30):
-    # 读 Clash Verge 服务日志，找「没命中规则、走了 GLOBAL[DIRECT]」的记录（只读）
-    pats = [r'C:\ProgramData\clash-verge-service\users\*\logs\service_*.log',
+SVC_USERS = r'C:\ProgramData\clash-verge-service\users'
+def gd_parse(line):
+    # 一行日志 → (时间, 目标)；只认含 GLOBAL[DIRECT] 的行
+    ts = re.search(r'\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?', line)
+    tg = re.findall(r'(?:-->|\])\s*([^\s\[\]]+?):\d+\s', line)
+    return ((ts.group(0).replace('T', ' ') if ts else ''), tg[-1] if tg else line.strip()[:80])
+
+def global_direct_log(days=30):
+    # 读 Clash Verge 日志，找「没命中规则、走了 GLOBAL[DIRECT]」的记录（只读）。
+    # 服务日志在 ProgramData 下，很多电脑普通权限读不了：读不了就记 denied，不能当成「没有记录」
+    denied = False
+    if os.path.isdir(SVC_USERS):
+        try:
+            for u in os.listdir(SVC_USERS):
+                lg = os.path.join(SVC_USERS, u, 'logs')
+                if os.path.isdir(lg):
+                    try: os.listdir(lg)
+                    except PermissionError: denied = True
+        except PermissionError: denied = True
+    pats = [SVC_USERS + r'\*\logs\service_*.log',
             os.path.expandvars(r'%APPDATA%\io.github.clash-verge-rev.clash-verge-rev\logs\*.log')]
     files = [f for pt in pats for f in glob.glob(pt)]
     cut = time.time() - days * 86400
-    hits = []
+    hits, nread = [], 0
     for f in files:
         try:
             if os.path.getmtime(f) < cut: continue
             with open(f, 'rb') as fh:
                 fh.seek(max(0, os.path.getsize(f) - 8 * 1024 * 1024))   # 只看每个文件最后 8MB
-                for line in fh.read().decode('utf-8', 'replace').splitlines():
-                    if 'GLOBAL[DIRECT]' in line:
-                        ts = re.search(r'\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?', line)
-                        tg = re.findall(r'(?:-->|\])\s*([^\s\[\]]+?):\d+\s', line)
-                        hits.append(((ts.group(0).replace('T', ' ') if ts else ''), tg[-1] if tg else line.strip()[:80]))
+                data = fh.read()
+            nread += 1
+            hits += [gd_parse(l) for l in data.decode('utf-8', 'replace').splitlines() if 'GLOBAL[DIRECT]' in l]
+        except PermissionError:
+            if f.startswith(SVC_USERS): denied = True
         except Exception: pass
     hits.sort()
-    return len(files), hits
+    return nread, hits, denied
+
+def gd_report(o, nf, hits, where):
+    if hits:
+        key = [h for h in hits if re.search(r'claude|anthropic|google|youtube|gstatic', h[1])]
+        last = '；'.join(f'{t} {d}' for t, d in hits[-5:])
+        o.say(None, '日志里有走过直连的记录（GLOBAL[DIRECT]）', f'{where}最近 30 天 {len(hits)} 条' + (f'，其中 Claude/Google 相关 {len(key)} 条' if key else '') + f'。最近几条：{last}。说明以前切过「全局」模式，告诉帮你配置的人')
+    elif nf: o.info('日志里没有走过直连的记录', f'{where}查了 {nf} 个日志文件（最近 30 天）')
 
 def quick_check(o):
     o.head('Clash')
@@ -185,12 +211,9 @@ def quick_check(o):
             try: o.info(f'「{name}」当前选的是', get('/proxies/' + q(name))['now'])
             except Exception: pass
 
-    nf, hits = global_direct_log()
-    if hits:
-        key = [h for h in hits if re.search(r'claude|anthropic|google|youtube|gstatic', h[1])]
-        last = '；'.join(f'{t} {d}' for t, d in hits[-5:])
-        o.say(None, '日志里有走过直连的记录（GLOBAL[DIRECT]）', f'最近 30 天 {len(hits)} 条' + (f'，其中 Claude/Google 相关 {len(key)} 条' if key else '') + f'。最近几条：{last}。说明以前切过「全局」模式，告诉帮你配置的人')
-    elif nf: o.info('日志里没有走过直连的记录', f'查了 {nf} 个 Clash 日志文件（最近 30 天）')
+    nf, hits, denied = global_direct_log()
+    gd_report(o, nf, hits, '')
+    if denied: o.info('Clash 服务日志要管理员权限才能看', '这里没查；点「深度检查」（会弹「是否允许更改」）时会一起查')
 
     o.head('出口 IP')
     exit_ip = None
@@ -487,14 +510,29 @@ def ms_root_list():
         return winreg.QueryValueEx(k, 'EncodedCtl')[0]
     except Exception: return b''
 
+GD_PS = r'''
+$gdo = Join-Path $PSScriptRoot 'gd.txt'
+$gl = @(Get-ChildItem 'C:\ProgramData\clash-verge-service\users\*\logs\service_*.log' -EA SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).AddDays(-30) })
+"FILES|$($gl.Count)" | Out-File -FilePath $gdo -Encoding utf8
+if ($gl.Count) { $gl | Select-String -SimpleMatch 'GLOBAL[DIRECT]' -EA SilentlyContinue | Select-Object -Last 300 | ForEach-Object { 'L|' + $_.Line } | Out-File -FilePath $gdo -Encoding utf8 -Append -Width 2000 }
+'''
+
 def deep_check(o):
     o.head('深度检查（电脑干净检查）')
     dt = os.path.join(desktop(), '电脑干净检查.txt')
-    txt, code = run_elevated(script('电脑干净检查_只读.ps1'), timeout=600)
+    txt, code = run_elevated(script('电脑干净检查_只读.ps1'), extra_after=GD_PS, timeout=600)
     if txt is None: o.skipped = True; o.say(None, '深度检查没做成', 'Windows 的确认框没有点「是」（可能点了「否」，也可能弹窗藏在任务栏里没看到、等太久自己关了）。再点一次这张卡片，留意屏幕上或任务栏里闪烁的盾牌图标，点它再点「是」。'); return
     body = open(dt, encoding='utf-8-sig', errors='replace').read() if os.path.exists(dt) else txt
     try: os.remove(dt)   # 内容已收进报告，免得桌面多一个文件
     except Exception: pass
+    try:
+        gl = open(os.path.join(LAST_ELEV[0], 'gd.txt'), encoding='utf-8-sig', errors='replace').read().splitlines()
+        gl = [l.lstrip(chr(0xfeff)) for l in gl]
+        nf = int(next((l[6:] for l in gl if l.startswith('FILES|')), '0') or 0)
+        hits = sorted(gd_parse(l[2:]) for l in gl if l.startswith('L|'))
+        gd_report(o, nf, hits, 'Clash 服务日志：')
+        if not nf: o.info('Clash 服务日志', '这台电脑没有（最近 30 天）')
+    except Exception as e: o.info('Clash 服务日志', '没读到：' + repr(e)[:120])
     sec, cur = {}, None
     for line in body.splitlines():
         m = re.match(r'== (\d)\.', line.strip())
