@@ -4,7 +4,7 @@
 import os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v2.8'
+VERSION = 'v2.9'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 BROWSER_SECONDS = 90       # 浏览器实测最长秒数；5 个网站都出现后再看 20 秒就提前结束
 NOWIN = 0x08000000         # 子进程不弹黑窗口
@@ -184,6 +184,8 @@ def quick_check(o):
     if conns: o.say(not direct, 'UDP 去 Google/Claude 没有走直连', f"{len(conns)} 条，走 {sorted(set(c['chains'][0] for c in conns))}" + (f'；直连 {len(direct)} 条！' if direct else ''))
     else: o.say(True, 'UDP 去 Google/Claude 没有走直连', '都被拒绝规则拦下了')
 
+    chrome_daily(o)
+
     o.head('断网开关（简单看）')
     v = ps("(Get-NetFirewallProfile | Select -Expand DefaultOutboundAction) -join ','", 20)
     o.say('Allow' not in v and 'Block' in v, '防火墙默认拦截出站（断网开关在工作）', v or '查不到')
@@ -306,6 +308,47 @@ def chrome_settings(o, prof, ls):
         except Exception: pass
     o.say(None if bad else True, '没有能改代理的 Chrome 插件', '、'.join(sorted(set(bad))) + ('（如果是 SwitchyOmega/VPN 插件，请关掉）' if bad else ''))
 
+SNAP = os.path.join(os.environ.get('LOCALAPPDATA', tempfile.gettempdir()), 'ProxySelfCheck', 'chrome_snapshot.json')
+def chrome_snapshot(prof):
+    # Chrome 大版本 + 这个用户装的插件；和上次「浏览器实测」通过时比，变了就提醒再测
+    try: ver = open(os.path.join(UD, 'Last Version'), encoding='utf-8').read().strip().split('.')[0]
+    except Exception: ver = ''
+    ext = sorted(os.path.basename(d) for d in glob.glob(os.path.join(UD, prof or 'Default', 'Extensions', '*')) if os.path.basename(d) != 'Temp')
+    return {'ver': ver, 'ext': ext}
+def load_snap():
+    try: return json.load(open(SNAP, encoding='utf-8'))
+    except Exception: return {}
+def save_snap(prof):
+    d = load_snap(); d[prof or 'Default'] = chrome_snapshot(prof)
+    try: os.makedirs(os.path.dirname(SNAP), exist_ok=True); json.dump(d, open(SNAP, 'w', encoding='utf-8'))
+    except Exception: pass
+
+def chrome_daily(o):
+    # 每天快速体检顺带查浏览器：不打开 Chrome，只读设置文件 + 看现有连接
+    o.head('浏览器（Chrome）')
+    if not CHROME: o.info('没找到 Chrome', '这一组只查 Chrome'); return
+    profs, last, ls = chrome_profiles()
+    prof = last or 'Default'
+    o.info('查的 Chrome 用户', next((n for d, n in profs if d == prof), prof))
+    chrome_settings(o, prof, ls)
+    hit = lambda h: any(h == x or h.endswith('.' + x) for x in SUF)
+    try: conns = [c for c in (get('/connections').get('connections') or []) if hit(c['metadata'].get('host') or '')]
+    except Exception: conns = []
+    direct = [c for c in conns if (c['chains'][0] if c['chains'] else '') == 'DIRECT' or not c.get('rule')]
+    nch = sum(1 for c in conns if 'chrome' in (c['metadata'].get('process') or '').lower())
+    if conns: o.say(not direct, '现在去 Google/Claude 的连接没有直连', f'共 {len(conns)} 条（其中 Chrome {nch} 条）' + (f'；直连 {len(direct)} 条！' if direct else ''))
+    snap = load_snap().get(prof)
+    now = chrome_snapshot(prof)
+    if not snap:
+        o.say(None, '这个 Chrome 用户还没做过「浏览器实测」', '建议点一次「浏览器实测」（只要做一次，以后 Chrome 有变化才会再提醒）'); o.browser_hint = '还没做过浏览器实测'
+    else:
+        ch = []
+        if snap.get('ver') != now['ver']: ch.append(f'Chrome 从 {snap.get("ver")} 版更新到 {now["ver"]} 版')
+        new = [e for e in now['ext'] if e not in snap.get('ext', [])]
+        if new: ch.append(f'新装了 {len(new)} 个插件')
+        if ch: o.say(None, 'Chrome 有变化，建议再做一次「浏览器实测」', '；'.join(ch)); o.browser_hint = 'Chrome 有变化'
+        else: o.say(True, 'Chrome 和上次实测通过时一样', f'版本 {now["ver"]}，插件 {len(now["ext"])} 个')
+
 SUF = ('google.com', 'googleapis.com', 'gstatic.com', 'youtube.com', 'ytimg.com', 'googlevideo.com', 'claude.ai', 'claude.com', 'anthropic.com', 'claudeusercontent.com')
 def chrome_windows():
     # 当前所有 Chrome 主窗口（有标题、看得见的）
@@ -356,6 +399,7 @@ def browser_test(o, prof, pname, ls, tick):
     if not seen: o.say(None, '浏览器实测', '一条相关连接都没看到，可能网页没打开，再测一次')
     else: o.say(not bad, '打开 Google/Claude 时 0 条直连', f'共 {len(seen)} 条（TCP {nt}、UDP {len(seen)-nt}），走 {sorted(set(v[2] for v in seen.values()))}' + (f'；直连/没命中规则 {len(bad)} 条！' if bad else ''))
     for v in bad[:15]: o.say(None, '  有问题的连接', str(v))
+    if seen and not bad: save_snap(prof)
     new = [h for h in chrome_windows() if h not in before]
     for h in new: ctypes.windll.user32.PostMessageW(ctypes.c_void_p(h), 0x0010, 0, 0)   # WM_CLOSE，和点右上角 × 一样
     if new: o.info('测试打开的 Chrome 窗口', '已自动关掉')
@@ -534,7 +578,7 @@ class Api:
             try: fn(o, *args)
             except Exception as e: o.say(False, '程序出错', repr(e)[:300])
             with self.lock:
-                r['fails'], r['done'], r['skipped'], r['usable'] = o.fails, True, o.skipped, getattr(o, 'usable', None); self.busy = None
+                r['fails'], r['done'], r['skipped'], r['usable'], r['bhint'] = o.fails, True, o.skipped, getattr(o, 'usable', None), getattr(o, 'browser_hint', None); self.busy = None
                 self.status = (f'「{TITLE[key]}」没做成，可以再点一次。' if o.skipped else f'「{TITLE[key]}」做完了，可以点下一张。'); self.ver += 1
         threading.Thread(target=work, daemon=True).start()
         return True
@@ -555,7 +599,7 @@ class Api:
         q = self.res.get('quick')
         if not q: return []
         L = {a: (k, b) for k, a, b in q['lines'] if k in ('ok', 'bad', 'note')}
-        st = lambda n: (L[n][0] == 'ok') if n in L else None
+        st = lambda n: {'ok': True, 'bad': False}.get(L[n][0]) if n in L else None   # 黄色「注意」显示成灰色
         def all_ok(*ns):
             v = [st(n) for n in ns if n in L]
             return None if not v else all(v)
@@ -567,6 +611,11 @@ class Api:
                (st('出口 IP 在海外'), f'出口 IP：{ex[0]} {ex[1]}' if len(ex) >= 2 else '出口 IP'),
                (all_ok('DNS 都交给了 Clash（198.18 开头的假地址）', 'UDP 去 Google/Claude 没有走直连', '没有暴露本地 IPv6'), '没有漏到国内'),
                (st('防火墙默认拦截出站（断网开关在工作）'), '断网开关在工作')]
+        if any(n in L for n in ('Chrome 没开「安全 DNS」', '没有能改代理的 Chrome 插件')):
+            names = ('Chrome 没开「安全 DNS」', '没有能改代理的 Chrome 插件', '现在去 Google/Claude 的连接没有直连', 'Chrome 和上次实测通过时一样')
+            v = [st(n) for n in names if n in L]
+            cv = False if False in v else (None if None in v or 'Chrome 和上次实测通过时一样' not in L else True)
+            out.append((cv, {True: 'Chrome 没问题', False: 'Chrome 有问题', None: 'Chrome 建议实测一次'}[cv]))
         return [{'ok': s, 'text': t} for s, t in out if s is not None or q['done']]   # 还在做时只显示已出结果的
     def summary(self):
         fails = [f for k in ORDER if k in self.res for f in self.res[k]['fails']]
@@ -583,7 +632,8 @@ class Api:
         notes = sum(1 for k in ORDER if k in self.res for kind, _, _ in self.res[k]['lines'] if kind == 'note')
         ns = f'有 {notes} 项黄色「注意」（比如网慢、IP 类型），不影响安全，可以看一眼。' if notes else ''
         if 'browser' not in self.res:
-            if q.get('usable'): return {'kind': 'ok', 'text': '可以正常用：Google 和 Claude 都能打开，也没发现泄露', 'sub': ns + sk + '每天开机查这一项就够。第一次配置、或改过设置后，再把其它几张卡片都做一遍。'}
+            if q.get('bhint'): return {'kind': 'ok', 'text': '可以用，但建议点一次「浏览器实测」', 'sub': f'{q["bhint"]}，用你的 Chrome 真的打开一次网页确认没漏（最长 90 秒）。' + sk}
+            if q.get('usable'): return {'kind': 'ok', 'text': '可以正常用：Google 和 Claude 都能打开，也没发现泄露', 'sub': ns + sk + '每天开机查这一项就够。'}
             return {'kind': 'ok', 'text': '目前没发现会泄露的问题', 'sub': ns + sk + '建议再做一次「浏览器实测」。'}
         return {'kind': 'ok', 'text': '没发现会泄露的问题，可以正常用', 'sub': (ns + sk) or '全部通过。'}
     def report_text(self):
