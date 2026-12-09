@@ -46,6 +46,8 @@ select{border:none;background:var(--blue2);color:var(--blue);border-radius:99px;
 .tag{flex:none;font-size:12px;padding:1px 9px;border-radius:6px;margin-top:2px;font-weight:600}
 .tag.ok{background:var(--okbg);color:var(--ok)}.tag.bad{background:var(--badbg);color:var(--bad)}.tag.note{background:var(--notebg);color:var(--note)}.tag.info{background:#eef0f5;color:#6b7385}
 .it .nm{font-weight:600}.it .dt{color:var(--sub);word-break:break-all}
+.act .d .w{display:block;margin-top:6px;font-size:12.5px;color:var(--blue)}
+.help{margin:4px 0 10px;padding:0 4px}.help summary{font-size:14px}.help div{margin:8px 0;line-height:1.7;color:var(--sub);font-size:14px}.help b{color:var(--ink,#222)}
 details{padding:6px 18px 12px}summary{cursor:pointer;color:var(--blue);font-size:13px}
 pre{background:#f7f8fb;border-radius:10px;padding:12px;font:12px/1.5 Consolas,monospace;white-space:pre-wrap;word-break:break-all;max-height:320px;overflow:auto}
 .empty{text-align:center;color:var(--sub);padding:40px 0}
@@ -66,12 +68,19 @@ pre{background:#f7f8fb;border-radius:10px;padding:12px;font:12px/1.5 Consolas,mo
 
 <div id="acts">
 <div class="grid">
-  <div class="act" data-k="quick"><span class="badge"></span><div class="ic">⚡</div><div class="n">快速体检</div><div class="d">规则、出口 IP、DNS、UDP、别的代理、哪段坏了 · 约 1 分钟</div></div>
-  <div class="act" data-k="browser"><span class="badge"></span><div class="ic">🌐</div><div class="n">浏览器实测</div><div class="d">用 Chrome 打开 5 个网站，看有没有直连 · 最长 90 秒</div></div>
-  <div class="act admin" data-k="deep"><span class="badge"></span><div class="ic">🛡</div><div class="n">深度检查</div><div class="d">假证书、可疑驱动、木马特征 · 需要点一次「是」</div></div>
-  <div class="act admin" data-k="guard"><span class="badge"></span><div class="ic">🔒</div><div class="n">断网开关</div><div class="d">代理断线时有没有拦住网络 · 需要点一次「是」</div></div>
-  <div class="act exp" data-k="export"><div class="ic">📄</div><div class="n">导出报告</div><div class="d">存到桌面，发给帮你配置的人</div></div>
+  <div class="act" data-k="quick"><span class="badge"></span><div class="ic">⚡</div><div class="n">快速体检</div><div class="d">现在能不能用 Google 和 Claude<span class="w">每天开机看这个就够 · 打开就自动做</span></div></div>
+  <div class="act" data-k="browser"><span class="badge"></span><div class="ic">🌐</div><div class="n">浏览器实测</div><div class="d">你的 Chrome 自己有没有绕开代理<span class="w">第一次配置、改了 Chrome 设置或插件后做</span></div></div>
+  <div class="act admin" data-k="deep"><span class="badge"></span><div class="ic">🛡</div><div class="n">深度检查</div><div class="d">电脑里有没有木马、被人动过手脚<span class="w">第一次配置、登录账号前一定要做</span></div></div>
+  <div class="act admin" data-k="guard"><span class="badge"></span><div class="ic">🔒</div><div class="n">断网开关</div><div class="d">代理断了时，会不会偷偷用国内网络<span class="w">第一次配置后做一次</span></div></div>
+  <div class="act exp" data-k="export"><div class="ic">📄</div><div class="n">导出报告</div><div class="d">出问题时，把结果发给帮你配置的人<span class="w">存到桌面</span></div></div>
 </div>
+<details class="help"><summary>每一项具体查什么、为什么要做？（点开看）</summary>
+<div><b>快速体检</b>：真的去打开 Google 和 Claude，看 Claude 认为你在哪个国家；再查出口 IP、域名查询（DNS）、视频通话类流量（UDP）有没有漏到国内，断网开关有没有开。这些是「能不能用、会不会被封」最要紧的几条。</div>
+<div><b>浏览器实测</b>：快速体检是软件自己发的测试，不经过你的浏览器。Chrome 有自己的「安全 DNS」、插件也能改代理，这些会让浏览器绕开代理。这一项用你的 Chrome 真的打开 Google、Claude，看它每一条连接是不是都走了代理。</div>
+<div><b>深度检查</b>：有的电脑被装了木马或假证书，代理配得再对，网页也会被偷看或改掉，账号容易被风控。这一项查假证书、可疑驱动和已知木马的痕迹。只查不删，查出问题请导出报告。要点一次「是」，因为要用管理员权限才看得到。</div>
+<div><b>断网开关</b>：代理掉线时，电脑会自动断网，不会悄悄改用国内网络连海外网站。这一项确认它装好了、开着、重启后也会自己恢复。也要点一次「是」。</div>
+<div><b>导出报告</b>：把上面所有结果存成一个文件放到桌面，会去掉密码。出问题时把它发给帮你配置的人。</div>
+</details>
 <div class="row">
   <div class="pill">浏览器实测用的 Chrome 用户 <select id="prof"></select></div>
   <div class="link" data-k="off">关闭断网开关…</div>
