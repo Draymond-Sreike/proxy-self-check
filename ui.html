@@ -26,6 +26,9 @@ button{font:inherit}
 .mk.ok{border-color:var(--ok);color:var(--ok)}.mk.bad{border-color:var(--bad);background:var(--bad);color:#fff}.mk.note{border-color:var(--note);color:var(--note)}
 .mk.run{border-color:var(--blue);border-right-color:transparent;animation:rot .9s linear infinite}
 .row .more{color:#b5bccb;font-size:15px;flex:none}
+.q{display:inline-grid;place-items:center;width:15px;height:15px;border-radius:50%;background:#e3e7ef;color:#7a8294;font:700 10px/1 "Segoe UI",sans-serif;font-style:normal;margin-left:6px;cursor:pointer;vertical-align:1px;user-select:none}
+.q:hover,.q.on{background:var(--blue);color:#fff}
+#qtip{position:fixed;z-index:20;max-width:340px;background:#1d2433;color:#fff;font-size:12.5px;line-height:1.5;padding:7px 10px;border-radius:8px;box-shadow:0 6px 18px #0003;display:none;pointer-events:none}
 .rx{background:#fafbfd;border-top:1px solid #f0f2f6;padding:2px 0 6px}.rx .it{padding-left:51px}
 .row.act .n{font-weight:500}.row.act.pri .n{color:var(--blue);font-weight:700}
 .small{display:flex;align-items:center;gap:10px;margin:10px 4px 0;font-size:12.5px;color:#4a5263}
@@ -88,6 +91,8 @@ pre{margin:0 14px 12px;background:#f7f8fb;border-radius:10px;padding:10px;font:1
 .dlg label{font-size:13px;color:var(--sub)}
 .brief{background:#f7f8fb;border-radius:10px;padding:10px 12px;white-space:pre-line;max-height:200px;overflow:auto;font-size:13px}
 .full{margin-top:8px;font-size:12.5px}.full summary{cursor:pointer;color:var(--blue)}
+.dlg:has(.full){width:620px}.full pre{font:13px/1.6 "Microsoft YaHei UI","Segoe UI",sans-serif!important;max-height:50vh!important;margin:8px 0 0!important;padding:10px 12px}
+.dlg:has(.full[open]) .brief{display:none}
 .seg{display:flex;background:#eef1f6;border-radius:10px;padding:3px;margin:6px 0 10px}.seg button{flex:1;border:none;background:none;border-radius:8px;padding:6px 0;cursor:pointer;color:#4a5263}
 .seg button.on{background:#fff;color:var(--blue);font-weight:700;box-shadow:0 1px 4px #0001}
 .cal{border:1px solid var(--line);border-radius:12px;padding:8px 10px 6px;margin:0 0 10px}
@@ -113,23 +118,23 @@ pre{margin:0 14px 12px;background:#f7f8fb;border-radius:10px;padding:10px;font:1
     </div>
     <div class="tb"><b>代理自检</b><span class="v" id="ver"></span><span class="sp"></span><button class="go" id="go">重新体检</button></div>
   </div>
-  <div class="sect">每天检查<span>每次打开自动查一遍</span><a id="qall">看完整结果 ›</a></div>
+  <div class="sect">每天检查<i class="q" data-tip="每次打开自动查一遍。">?</i><a id="qall">看完整结果 ›</a></div>
   <div class="list" id="daily"></div>
  </div>
  <div class="col">
-  <div class="sect">首次配置检查<span>第一次用、改过设置后做一次</span></div>
+  <div class="sect">首次配置检查<i class="q" data-tip="第一次用、改过设置后做一次。">?</i></div>
   <div class="list">
-    <div class="row" data-t="browser"><div class="ic">🖥</div><div class="nb2"><div class="n">浏览器实测</div><div class="d">你的 Chrome 有没有绕开代理</div></div><span class="st"><i></i><span>未检查</span></span><span class="more">›</span></div>
-    <div class="row" data-t="deep"><div class="ic" style="background:#e8f7ef">🛡</div><div class="nb2"><div class="n">深度检查</div><div class="d">电脑里有没有木马、假证书</div></div><span class="st"><i></i><span>未检查</span></span><span class="more">›</span></div>
-    <div class="row" data-t="guard"><div class="ic" style="background:#fff1e0">🔐</div><div class="nb2"><div class="n">断网开关详情</div><div class="d">装好了没有、重启后会不会自己恢复</div></div><span class="st"><i></i><span>未检查</span></span><span class="more">›</span></div>
+    <div class="row" data-t="browser"><div class="ic">🖥</div><div class="nb2"><div class="n">浏览器实测<i class="q" data-tip="你的 Chrome 有没有绕开代理">?</i></div></div><span class="st"><i></i><span>未检查</span></span><span class="more">›</span></div>
+    <div class="row" data-t="deep"><div class="ic" style="background:#e8f7ef">🛡</div><div class="nb2"><div class="n">深度检查<i class="q" data-tip="电脑里有没有木马、假证书">?</i></div></div><span class="st"><i></i><span>未检查</span></span><span class="more">›</span></div>
+    <div class="row" data-t="guard"><div class="ic" style="background:#fff1e0">🔐</div><div class="nb2"><div class="n">断网开关详情<i class="q" data-tip="装好了没有、重启后会不会自己恢复">?</i></div></div><span class="st"><i></i><span>未检查</span></span><span class="more">›</span></div>
   </div>
-  <div class="sect">封号排查<span>号被封了才用，和上面的检查分开</span></div>
+  <div class="sect">封号排查<i class="q" data-tip="号被封了才用，和上面的检查分开。">?</i></div>
   <div class="list">
-    <div class="row" data-t="ban"><div class="ic" style="background:#fdeceb">🔍</div><div class="nb2"><div class="n">查封号原因</div><div class="d">看封号前后有没有走了国内网络</div></div><span class="st"><i></i><span>需要时再做</span></span><span class="more">›</span></div>
+    <div class="row" data-t="ban"><div class="ic" style="background:#fdeceb">🔍</div><div class="nb2"><div class="n">查封号原因<i class="q" data-tip="看封号前后有没有走了国内网络">?</i></div></div><span class="st"><i></i><span>需要时再做</span></span><span class="more">›</span></div>
   </div>
   <div class="sect">操作</div>
   <div class="list">
-    <div class="row act pri" id="helpme"><div class="ic">💬</div><div class="nb2"><div class="n">请人帮我看</div><div class="d">把检查结果发给我们，扫码加微信</div></div><span class="more">›</span></div>
+    <div class="row act pri" id="helpme"><div class="ic">💬</div><div class="nb2"><div class="n">请人帮我看<i class="q" data-tip="把检查结果发给我们，扫码加微信">?</i></div></div><span class="more">›</span></div>
     <div class="row act" id="exp"><div class="ic" style="background:#eef1f6">📄</div><div class="nb2"><div class="n">导出报告</div></div><span class="more">›</span></div>
     <div class="row act" id="fb"><div class="ic" style="background:#eef1f6">✏️</div><div class="nb2"><div class="n">有疑问 / 提建议</div></div><span class="more">›</span></div>
   </div>
@@ -137,6 +142,7 @@ pre{margin:0 14px 12px;background:#f7f8fb;border-radius:10px;padding:10px;font:1
  </div>
 </div>
 <div id="detail"></div>
+<div id="qtip"></div>
 
 <div class="mask" id="mask2"><div class="dlg"><h3 id="fh"></h3><div id="fc"></div><div class="btns"><button class="btn" id="fn">取消</button><button class="btn pri" id="fy">确定</button></div></div></div>
 <div class="mask" id="mask"><div class="dlg" id="dlg"><h3 id="dh"></h3><p id="dp"></p><div class="btns"><button class="btn" id="dn">取消</button><button class="btn pri" id="dy">确定</button></div></div></div>
@@ -146,6 +152,14 @@ const TOKEN=location.hash.slice(1);
 const call=(m,...a)=>fetch('/api/'+m,{method:'POST',headers:{'X-Token':TOKEN,'Content-Type':'application/json'},body:JSON.stringify(a)}).then(r=>r.json());
 const api=new Proxy({},{get:(_,m)=>(...a)=>call(m,...a)});
 const $=id=>document.getElementById(id);
+// 问号：点一下显示说明，再点或点别处收起
+document.addEventListener('click',e=>{const q=e.target.closest&&e.target.closest('.q'),t=$('qtip');
+  document.querySelectorAll('.q.on').forEach(x=>{if(x!==q)x.classList.remove('on')});
+  if(!q){t.style.display='none';return}
+  e.stopPropagation();e.preventDefault();
+  if(q.classList.toggle('on')){t.textContent=q.dataset.tip;t.style.display='block';const r=q.getBoundingClientRect(),w=t.offsetWidth,h=t.offsetHeight;
+    let x=Math.min(Math.max(8,r.left+r.width/2-w/2),innerWidth-w-8),y=r.bottom+6;if(y+h>innerHeight-8)y=r.top-h-6;t.style.left=x+'px';t.style.top=y+'px'}
+  else t.style.display='none'},true);
 let ver=-1, info=null, S=null, view=null;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const KEYS=['quick','browser','deep','guard'];
@@ -174,18 +188,18 @@ async function start(k){
   if(k==='browser'){
     if(!info.chrome){await ask('没找到 Chrome','这一项只认 Chrome。请先装好 Chrome 再做。','好的',false,'');return}
     const opts=info.profiles.length?info.profiles.map(p=>`<option value="${esc(p.dir)}" ${p.dir===info.last?'selected':''}>${esc(p.name)}${p.dir===info.last?'（上次用的）':''}</option>`).join(''):'<option value="">默认</option>';
-    if(!await form('浏览器实测',`<p style="margin:0 0 10px;color:#444">会用 Chrome 自动打开 Google、YouTube、Claude 等 5 个网页，最长 90 秒，测完自动关掉。只打开，不用登录。</p><label>用哪个 Chrome 用户</label><select id="prof">${opts}</select>`,'开始'))return;
+    if(!await form('浏览器实测',`<p style="margin:0 0 10px;color:#444">会用 Chrome 自动打开几个网页，最长 90 秒，测完自动关掉。<i class="q" data-tip="会打开 Google、YouTube、Claude 等 5 个网页，只打开、不用登录，看每一条连接是不是都走了代理。">?</i></p><label>用哪个 Chrome 用户</label><select id="prof">${opts}</select>`,'开始'))return;
     api.start('browser',$('prof').value||null);return}
   if(k==='ban'){
     const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
     const ago=n=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-n);return d};
     const today=ymd(ago(0)),md=v=>v?+v.slice(5,7)+' 月 '+ +v.slice(8)+' 日':'';
     let mode='day',a=ymd(ago(1)),b=ymd(ago(1)),pick=0,cur=ago(1);cur.setDate(1);   // pick: 选范围时，下一次点的是开始(0)还是结束(1)
-    const html=`<label>大概什么时候被封的？</label>
+    const html=`<label>大概什么时候被封的？<i class="q" data-tip="可以翻一下邮箱里 Anthropic 发来的封号邮件，邮件日期就是封号那天。">?</i></label>
 <div class="seg" id="bseg"><button data-m="day" class="on">某一天</button><button data-m="range">一段时间</button><button data-m="none">不记得了</button></div>
 <div id="bcal"></div>
 <div id="bnone" style="display:none" class="bnote">会查全部日志（最近 30 天左右）。</div>
-<p class="bhint">记不清也没关系，选的日子前后几天都会一起查。可以翻一下邮箱里 Anthropic 发来的封号邮件，邮件日期就是封号那天。</p>
+<p class="bhint">记不清也没关系，前后几天都会一起查。</p>
 <p style="margin:0 0 12px;color:#444">只看日志，不改任何设置。接下来 Windows 会弹一次「是否允许更改」，请点「是」。</p>`;
     const p=form('封号排查',html,'开始');
     const draw=()=>{
@@ -279,10 +293,9 @@ function render(){
 function renderDetail(){
   const k=view,x=sec(k),busy=S&&S.busy,title=k==='off'?'关闭断网开关':NAME[k];
   const [c,t]=k==='off'?(x&&!x.done?['run','进行中…']:['',x?'做完了':'']):stOf(k);
-  let h=`<div class="dh"><button class="back" id="bk">‹ 返回</button><span class="tt">${esc(title)}</span>${x?`<span class="tm">${x.time}</span>`:''}<span class="st ${c}" style="margin:0 0 0 6px"><i></i><span>${t}</span></span><span class="sp"></span>`+
+  let h=`<div class="dh"><button class="back" id="bk">‹ 返回</button><span class="tt">${esc(title)}${INTRO[k]?`<i class="q" data-tip="${esc(INTRO[k])}">?</i>`:''}</span>${x?`<span class="tm">${x.time}</span>`:''}<span class="st ${c}" style="margin:0 0 0 6px"><i></i><span>${t}</span></span><span class="sp"></span>`+
     (k==='ban'&&x&&x.done?`<button class="back" id="bansend" style="margin-right:6px">发给我们看</button>`:'')+(k!=='off'?`<button class="redo" id="redo" ${busy?'disabled':''}>${x?'再查一次':'开始检查'}</button>`:'')+`</div>`;
   if(busy&&busy===k){const w=(S.status||'').startsWith('等你点「是」');h+=`<div class="dstat${w?' w':''}">${esc(w?'等你在 Windows 弹窗里点「是」：'+S.status.replace(/^等你点「是」：/,''):S.status||'')}</div>`}
-  if(INTRO[k])h+=`<details class="intro" id="intro"><summary>这一项查什么、为什么要做？</summary><div style="margin-top:6px">${INTRO[k]}</div></details>`;
   if(!x)h+='<div class="empty">还没查过。点右上角「开始检查」。</div>';
   else{
     // 按小标题分组；有问题的组自动展开，全通过的收起

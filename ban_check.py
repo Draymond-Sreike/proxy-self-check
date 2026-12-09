@@ -285,11 +285,15 @@ def analyze(recs, files=(), cfgs=(), ban_text='', tzinfo='', vpn=(), extra=()):
     dd = sorted([r for r in tg if r['kind'] == 'D' and inwin(r) and r['t']], key=lambda r: r['t'])
     rj = [r for r in tg if r['kind'] == 'R' and inwin(r)]
     out += ['', f'【正常走代理】Claude/Google 连接 {len(dd)} 条走了代理，{len(rj)} 条被拒绝（拒绝 = 被挡住，不会泄露）']
+    fail = [r for r in dd if '连接失败' in r['via']]   # 走代理但连接失败：不是一个节点，不计入节点数
     nodes = {}
-    for r in dd: nodes.setdefault(r['node'], [r['t'], r['t'], 0]); nodes[r['node']][1] = r['t']; nodes[r['node']][2] += 1
+    for r in dd:
+        if r in fail: continue
+        nodes.setdefault(r['node'], [r['t'], r['t'], 0]); nodes[r['node']][1] = r['t']; nodes[r['node']][2] += 1
     for n, (a, b, c) in sorted(nodes.items(), key=lambda x: x[1][0]):
         out.append(f'  走「{n}」{c} 条，{fmt(a)} ~ {fmt(b)}')
     if len(nodes) > 1: out.append('  （用过不止一个节点：中途换过出口，出口 IP 可能变过）')
+    if fail: out.append(f'  另有 {len(fail)} 条走代理但连接失败（{fmt(fail[0]["t"])} ~ {fmt(fail[-1]["t"])}），连接没成功，不算换节点')
     # 全局模式
     gl = sorted([r['t'] for r in recs if r.get('global') and r.get('t')])
     out += ['', '【全局模式】']
