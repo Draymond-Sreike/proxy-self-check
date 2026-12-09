@@ -15,6 +15,7 @@ h1{font-size:19px;margin:0}.ver{color:var(--sub);font-size:12px;margin-left:4px}
 .hero.ok{background:var(--okbg);border-color:#bfe8d3}.hero.ok .dot{background:var(--ok);color:#fff}
 .hero.bad{background:var(--badbg);border-color:#f5c6c6}.hero.bad .dot{background:var(--bad);color:#fff}
 .hero .t{font-size:17px;font-weight:700}.hero .s{color:var(--sub);margin-top:2px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.chips:empty{display:none}.chip{padding:5px 12px;border-radius:999px;font-size:14px;font-weight:600;background:#fff;border:1px solid var(--line);color:var(--sub)}.chip.ok{color:var(--ok);border-color:#bfe8d3}.chip.ok::before{content:"✓ "}.chip.bad{color:#fff;background:var(--bad);border-color:var(--bad)}.chip.bad::before{content:"✗ "}.chip.na::before{content:"? "}
 .grid{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:12px}
 .act{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px 14px 12px;cursor:pointer;transition:.15s;display:flex;flex-direction:column;gap:6px;position:relative;user-select:none}
 .act:hover{border-color:var(--blue);box-shadow:0 6px 20px #2f6bff1f;transform:translateY(-1px)}
@@ -61,7 +62,7 @@ pre{background:#f7f8fb;border-radius:10px;padding:12px;font:12px/1.5 Consolas,mo
 <body><div class="wrap">
 <header><div class="logo">✓</div><h1>代理自检</h1><span class="ver" id="ver"></span></header>
 
-<div class="hero" id="hero"><div class="dot" id="dot">i</div><div><div class="t" id="ht">先点「快速体检」，大约 1 分钟。</div><div class="s" id="hs">全部只看不改。做完点「导出报告」，把桌面上的文件发给帮你配置的人。</div></div></div>
+<div class="hero" id="hero"><div class="dot" id="dot">i</div><div><div class="t" id="ht">先点「快速体检」，大约 1 分钟。</div><div class="s" id="hs">全部只看不改。做完点「导出报告」，把桌面上的文件发给帮你配置的人。</div><div class="chips" id="chips"></div></div></div>
 
 <div id="acts">
 <div class="grid">
@@ -113,6 +114,7 @@ function render(s){
   $('status').classList.toggle('on',!!s.status);$('status').classList.toggle('idle',!s.busy);$('st').textContent=(s.busy?'':'✓ ')+s.status;
   const m=s.summary,h=$('hero');h.className='hero '+(m.kind==='idle'?'':m.kind);
   $('dot').textContent=m.kind==='ok'?'✓':m.kind==='bad'?'!':'i';$('ht').textContent=m.text;if(m.sub)$('hs').textContent=m.sub;
+  $('chips').innerHTML=(s.chips||[]).map(c=>`<span class="chip ${c.ok===true?'ok':c.ok===false?'bad':'na'}">${esc(c.text)}</span>`).join('');
   document.querySelectorAll('.act[data-k]').forEach(e=>{const sec=s.sections.find(x=>x.key===e.dataset.k),b=e.querySelector('.badge');if(!b)return;
     if(sec&&sec.done){b.className='badge '+(sec.skipped?'skip':sec.fails?'bad':'ok');b.textContent=sec.skipped?'没做':sec.fails?sec.fails+' 项失败':'通过'}else b.className='badge'});
   if(!s.sections.length)return;

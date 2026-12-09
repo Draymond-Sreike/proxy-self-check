@@ -4,7 +4,7 @@
 import os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v2.6'
+VERSION = 'v2.7'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 BROWSER_SECONDS = 90       # 浏览器实测最长秒数；5 个网站都出现后再看 20 秒就提前结束
 NOWIN = 0x08000000         # 子进程不弹黑窗口
@@ -307,6 +307,24 @@ def chrome_settings(o, prof, ls):
     o.say(None if bad else True, '没有能改代理的 Chrome 插件', '、'.join(sorted(set(bad))) + ('（如果是 SwitchyOmega/VPN 插件，请关掉）' if bad else ''))
 
 SUF = ('google.com', 'googleapis.com', 'gstatic.com', 'youtube.com', 'ytimg.com', 'googlevideo.com', 'claude.ai', 'claude.com', 'anthropic.com', 'claudeusercontent.com')
+def chrome_windows():
+    # 当前所有 Chrome 主窗口（有标题、看得见的）
+    u = ctypes.windll.user32; out = []
+    pids = set()
+    for line in run(['tasklist', '/FI', 'IMAGENAME eq chrome.exe', '/FO', 'CSV', '/NH'], 20, 'mbcs').splitlines():
+        f = line.strip('"').split('","')
+        if len(f) > 1 and f[1].isdigit(): pids.add(int(f[1]))
+    if not pids: return out
+    CB = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    def cb(h, _):
+        pid = ctypes.c_ulong(); u.GetWindowThreadProcessId(ctypes.c_void_p(h), ctypes.byref(pid))
+        if pid.value in pids and u.IsWindowVisible(ctypes.c_void_p(h)) and u.GetWindowTextLengthW(ctypes.c_void_p(h)) > 0 and not u.GetWindow(ctypes.c_void_p(h), 4):
+            buf = ctypes.create_unicode_buffer(64); u.GetClassNameW(ctypes.c_void_p(h), buf, 64)
+            if buf.value == 'Chrome_WidgetWin_1': out.append(h)
+        return True
+    u.EnumWindows(CB(cb), 0)
+    return out
+
 def browser_test(o, prof, pname, ls, tick):
     o.head('浏览器实测')
     if not CHROME:
@@ -316,8 +334,9 @@ def browser_test(o, prof, pname, ls, tick):
     o.info('用的 Chrome 用户', pname or '默认')
     if prof: chrome_settings(o, prof, ls)
     URLS = ('https://www.google.com', 'https://accounts.google.com', 'https://www.youtube.com', 'https://claude.ai', 'https://claude.com')
-    for u in URLS:
-        try: subprocess.Popen([CHROME] + ([f'--profile-directory={prof}'] if prof else []) + [u]); time.sleep(3)
+    before = chrome_windows()
+    for i, u in enumerate(URLS):   # 第一个网址开一个新窗口，其余的跟进这个窗口；测完只关这个新窗口，不动顾客原来开着的
+        try: subprocess.Popen([CHROME] + ([f'--profile-directory={prof}'] if prof else []) + (['--new-window'] if i == 0 else []) + [u]); time.sleep(3)
         except Exception: pass
     NEED = ('www.google.com', 'accounts.google.com', 'www.youtube.com', 'claude.ai', 'claude.com')
     hit = lambda h: any(h == s or h.endswith('.' + s) for s in SUF)
@@ -337,6 +356,9 @@ def browser_test(o, prof, pname, ls, tick):
     if not seen: o.say(None, '浏览器实测', '一条相关连接都没看到，可能网页没打开，再测一次')
     else: o.say(not bad, '打开 Google/Claude 时 0 条直连', f'共 {len(seen)} 条（TCP {nt}、UDP {len(seen)-nt}），走 {sorted(set(v[2] for v in seen.values()))}' + (f'；直连/没命中规则 {len(bad)} 条！' if bad else ''))
     for v in bad[:15]: o.say(None, '  有问题的连接', str(v))
+    new = [h for h in chrome_windows() if h not in before]
+    for h in new: ctypes.windll.user32.PostMessageW(ctypes.c_void_p(h), 0x0010, 0, 0)   # WM_CLOSE，和点右上角 × 一样
+    if new: o.info('测试打开的 Chrome 窗口', '已自动关掉')
 
 # ---------------- 深度检查 / 断网开关（管理员） ----------------
 KNOWN_CERTS = [(r'Array ?Networks', '学校/公司 VPN（Array Networks）'), (r'EagleCloud', '亿格云（公司办公网软件）'), (r'Ruijie', '锐捷（校园网/公司网认证软件）'), (r'XunYou', '迅游加速器'), (r'AddTrust', '老的正规根证书（已停用）'),
@@ -527,7 +549,25 @@ class Api:
                 if not r: continue
                 secs.append({'key': k, 'title': TITLE[k], 'time': r['time'], 'done': r['done'], 'skipped': r.get('skipped', False), 'fails': len(r['fails']),
                              'lines': [[kind, mask(str(a)), mask(str(b))] for kind, a, b in r['lines']]})
-            return {'ver': self.ver, 'busy': self.busy, 'status': self.status, 'sections': secs, 'summary': self.summary()}
+            return {'ver': self.ver, 'busy': self.busy, 'status': self.status, 'sections': secs, 'summary': self.summary(), 'chips': self.chips()}
+    def chips(self):
+        # 快速体检里最要紧的几条，放到最上面，不用往下翻
+        q = self.res.get('quick')
+        if not q: return []
+        L = {a: (k, b) for k, a, b in q['lines'] if k in ('ok', 'bad', 'note')}
+        st = lambda n: (L[n][0] == 'ok') if n in L else None
+        def all_ok(*ns):
+            v = [st(n) for n in ns if n in L]
+            return None if not v else all(v)
+        cl = L.get('能打开 Claude', ('', ''))[1]
+        loc = (re.search(r'在 (\w+)', cl) or [None, None])[1]
+        ex = L.get('出口 IP 在海外', ('', ''))[1].split()
+        out = [(st('能打开 Google'), 'Google 能打开' if st('能打开 Google') else 'Google 打不开'),
+               (st('能打开 Claude'), (f'Claude 能打开（看到你在 {loc}）' if loc else 'Claude 能打开') if st('能打开 Claude') else 'Claude 打不开' + (f'（看到你在 {loc}）' if loc else '')),
+               (st('出口 IP 在海外'), f'出口 IP：{ex[0]} {ex[1]}' if len(ex) >= 2 else '出口 IP'),
+               (all_ok('DNS 都交给了 Clash（198.18 开头的假地址）', 'UDP 去 Google/Claude 没有走直连', '没有暴露本地 IPv6'), '没有漏到国内'),
+               (st('防火墙默认拦截出站（断网开关在工作）'), '断网开关在工作')]
+        return [{'ok': s, 'text': t} for s, t in out if s is not None or q['done']]   # 还在做时只显示已出结果的
     def summary(self):
         fails = [f for k in ORDER if k in self.res for f in self.res[k]['fails']]
         done = [TITLE[k] for k in ORDER if k in self.res and self.res[k]['done'] and k != 'off']
