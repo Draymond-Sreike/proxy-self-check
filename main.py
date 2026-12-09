@@ -1,10 +1,10 @@
 ﻿# 代理自检 v2（2026-12-08 Claude 写）。Windows + Clash Verge Rev（Mihomo），带界面，打包成 exe 给顾客用。
 # 合并：代理体检.py v1.2、电脑干净检查_只读.ps1、查IP\check-ip.ps1（只调用）、断线自查的分段判定、断网开关 guard status / off。
 # 规矩：默认只读；不 DELETE /connections；不切跳板、不选 DIRECT；会改东西的只有「关闭断网开关」，要二次确认；报告里打码凭据。
-import os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
+import hashlib, os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v3.1'
+VERSION = 'v3.2'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 BROWSER_SECONDS = 90       # 浏览器实测最长秒数；5 个网站都出现后再看 20 秒就提前结束
 NOWIN = 0x08000000         # 子进程不弹黑窗口
@@ -562,13 +562,25 @@ def _rj(f, d):
 def _wj(f, v):
     try: os.makedirs(DATA, exist_ok=True); json.dump(v, open(f, 'w', encoding='utf-8'), ensure_ascii=False)
     except Exception: pass
+def machine_id():
+    try:
+        import winreg
+        k = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'SOFTWARE\Microsoft\Cryptography', 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY)
+        return str(winreg.QueryValueEx(k, 'MachineGuid')[0]).strip().lower()
+    except Exception: return ''
 class Tele:
     def __init__(self):
         self.s = _rj(SET_F, {})
         ch = False
-        if not self.s.get('did'): self.s['did'] = secrets.token_hex(8); ch = True
-        if not self.s.get('cid'):            # 自动编号，顾客不用填
-            self.s['cid'] = ''.join(secrets.choice('ABCDEFGHJKLMNPQRSTUVWXYZ23456789') for _ in range(6)); ch = True
+        mid = machine_id()
+        if mid:                              # 用机器 ID 算编号：同一台电脑永远一样（只发哈希，不发原值）
+            h = hashlib.sha256(('psc:' + mid).encode()).digest()
+            did = h[:8].hex(); cid = ''.join('ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32] for b in h[8:14])
+            if self.s.get('did') != did or self.s.get('cid') != cid: self.s['did'], self.s['cid'] = did, cid; ch = True
+        else:
+            if not self.s.get('did'): self.s['did'] = secrets.token_hex(8); ch = True
+            if not self.s.get('cid'):
+                self.s['cid'] = ''.join(secrets.choice('ABCDEFGHJKLMNPQRSTUVWXYZ23456789') for _ in range(6)); ch = True
         if self.s.get('consent') is None: self.s['consent'] = True; ch = True   # 默认开，可在窗口下方关掉
         if ch: _wj(SET_F, self.s)
         self.q = _rj(Q_F, [])[-2000:]
