@@ -4,7 +4,7 @@
 import hashlib, os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v3.9'
+VERSION = 'v4.0'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 BROWSER_SECONDS = 90       # 浏览器实测最长秒数；5 个网站都出现后再看 20 秒就提前结束
 NOWIN = 0x08000000         # 子进程不弹黑窗口
@@ -827,7 +827,7 @@ class Api:
                 if not r: continue
                 secs.append({'key': k, 'title': TITLE[k], 'time': r['time'], 'done': r['done'], 'skipped': r.get('skipped', False), 'fails': len(r['fails']),
                              'lines': [[kind, mask(str(a)), mask(str(b))] for kind, a, b in r['lines']]})
-            return {'ver': self.ver, 'busy': self.busy, 'status': self.status, 'sections': secs, 'summary': self.summary(), 'chips': self.chips()}
+            return {'ver': self.ver, 'busy': self.busy, 'status': self.status, 'sections': secs, 'summary': self.summary(), 'chips': self.chips(), 'daily': self.daily()}
     def chips(self):
         # 快速体检里最要紧的几条，放到最上面，不用往下翻
         q = self.res.get('quick')
@@ -851,6 +851,50 @@ class Api:
             cv = False if False in v else (None if None in v or 'Chrome 和上次实测通过时一样' not in L else True)
             out.append((cv, {True: 'Chrome 没问题', False: 'Chrome 有问题', None: 'Chrome 建议实测一次'}[cv]))
         return [{'ok': s, 'text': t} for s, t in out if s is not None or q['done']]   # 还在做时只显示已出结果的
+    DAILY = [  # 首页「每天检查」清单：把快速体检的结果按项拆开，一项一行
+        ('web', '能打开 Google / Claude', None, ('能打开 Google', '能打开 Claude')),
+        ('ip', '出口 IP', ('出口 IP',), None),
+        ('dns', 'DNS 有没有漏', None, ('DNS 都交给了 Clash（198.18 开头的假地址）',)),
+        ('udp', 'UDP 有没有漏', None, ('UDP 去 Google/Claude 没有走直连',)),
+        ('v6', 'IPv6', None, ('没有暴露本地 IPv6',)),
+        ('clash', 'Clash 规则和模式', ('Clash', '规则', '策略组'), None),
+        ('guard', '断网开关', ('断网开关（简单看）',), None),
+        ('chrome', 'Chrome 设置', ('浏览器（Chrome）',), None),
+        ('other', '别的代理 / 网速', ('别的代理 / VPN', '分段测速（哪一段坏了）'), None),
+    ]
+    def daily(self):
+        q = self.res.get('quick')
+        if not q: return []
+        items = {k: [] for k, *_ in self.DAILY}
+        head = ''
+        for kind, a, b in q['lines']:
+            if kind == 'head': head = a; continue
+            for k, _, heads, names in self.DAILY:
+                if (names and a in names) or (heads and head in heads and not (k == 'ip' and a == '没有暴露本地 IPv6')):
+                    items[k].append([kind, mask(str(a)), mask(str(b))]); break
+        L = {a: (kind, b) for kind, a, b in q['lines'] if kind in ('ok', 'bad', 'note')}
+        out = []
+        for k, name, _, _ in self.DAILY:
+            it = items[k]; ks = [i[0] for i in it]
+            st = 'bad' if 'bad' in ks else 'note' if 'note' in ks else 'ok' if 'ok' in ks else ('na' if q['done'] else 'run')
+            first = next((i[1] for i in it if i[0] == st), '')
+            text = {'run': '检查中…', 'na': '没查到'}.get(st, first)
+            if st == 'ok':
+                if k == 'web':
+                    loc = (re.search(r'在 (\w+)', L.get('能打开 Claude', ('', ''))[1]) or [None, None])[1]
+                    text = '都能打开' + (f' · 你在 {loc}' if loc else '')
+                elif k == 'ip':
+                    ex = L.get('出口 IP 在海外', ('', ''))[1].split(maxsplit=2)
+                    ipm = re.sub(r'^(\d+\.\d+)\.\d+\.\d+$', r'\1.*.*', ex[0]) if ex else ''
+                    org = ' '.join(re.sub(r'^AS\d+\s*', '', ex[2] if len(ex) > 2 else '').split()[:2]).rstrip(',')
+                    text = ' · '.join(x for x in (ipm, ex[1] if len(ex) > 1 else '', org) if x) or '在海外'
+                else:
+                    text = {'dns': '没漏，都交给了 Clash', 'udp': '没漏，没有走直连', 'v6': '没有暴露本地 IPv6',
+                            'clash': '规则模式，GLOBAL 没选直连', 'guard': '开着', 'chrome': '没发现问题', 'other': '没发现问题'}[k]
+            if st == 'na' and k == 'chrome': text = '没找到 Chrome'
+            if st == 'na' and k == 'other': text = '没发现问题'; st = 'ok' if q['done'] else st
+            out.append({'id': k, 'name': name, 'st': st, 'text': text, 'items': it})
+        return out
     def summary(self):
         fails = [f for k in ORDER if k in self.res for f in self.res[k]['fails']]
         done = [TITLE[k] for k in ORDER if k in self.res and self.res[k]['done'] and k != 'off']
@@ -940,7 +984,7 @@ if __name__ == '__main__':
     url = f'http://127.0.0.1:{port}/#{TOKEN}'
     if EDGE:
         prof = os.path.join(os.environ.get('LOCALAPPDATA', tempfile.gettempdir()), 'ProxySelfCheck', 'edge')
-        subprocess.Popen([EDGE, f'--app={url}', f'--user-data-dir={prof}', '--window-size=860,600',
+        subprocess.Popen([EDGE, f'--app={url}', f'--user-data-dir={prof}', '--window-size=900,640',
                           '--no-first-run', '--no-default-browser-check', '--disable-sync', '--disable-extensions'])
     else:
         os.startfile(url)
