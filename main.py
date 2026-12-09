@@ -4,7 +4,7 @@
 import hashlib, os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v3.4'
+VERSION = 'v3.5'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 BROWSER_SECONDS = 90       # 浏览器实测最长秒数；5 个网站都出现后再看 20 秒就提前结束
 NOWIN = 0x08000000         # 子进程不弹黑窗口
@@ -93,6 +93,55 @@ class Out:
     def head(self, t): self.emit('head', t, '')
     def info(self, name, detail=''): self.emit('info', name, detail)
 
+def leaf(name):
+    # 顺着策略组一路往下，找到最终实际用的那个节点：返回 (经过的名字列表, 最终节点类型)
+    chain, typ = [name], ''
+    for _ in range(8):
+        try: p = get('/proxies/' + q(chain[-1]))
+        except Exception: return chain, ''
+        typ = p.get('type', '')
+        if typ not in ('Selector', 'URLTest', 'Fallback', 'LoadBalance') or not p.get('now'): break
+        chain.append(p['now'])
+    return chain, typ
+
+DIRECT_T = ('Direct', 'Compatible', 'Pass')
+def global_check(o, mode, EXIT):
+    # 封号顾客1：GLOBAL 没人选过，停在第一个成员 DIRECT；托盘里点一下「全局」，claude.ai 就用国内 IP 直连了
+    gc, gt = leaf('GLOBAL')
+    path = ' → '.join(gc)
+    direct = gt in DIRECT_T or gc[-1] == 'DIRECT'
+    if direct and mode == 'global':
+        o.say(False, '现在正在直连（全局模式 + GLOBAL 选了直连）', f'{path}。现在所有网站都用国内真实 IP 出去，不要登录 Claude / Google；先在 Clash Verge 里切回「规则」模式，再告诉帮你配置的人')
+    o.say(not direct, 'GLOBAL 没有选直连', path + ('' if not direct else '。切到「全局」模式就会直连，用国内真实 IP 连 Claude，容易封号；不要切全局，并告诉帮你配置的人'))
+    if direct: return
+    if gt.startswith('Reject') or gc[-1] == 'REJECT':
+        o.say(None, 'GLOBAL 选的是「拒绝」', path + '。不会泄露，但切到「全局」模式会完全上不了网，别切全局')
+    elif EXIT:
+        ec, _ = leaf(EXIT)
+        if ec[-1] != gc[-1]:
+            o.say(None, 'GLOBAL 和出口用的不是同一个节点', f'GLOBAL：{path}；出口：{" → ".join(ec)}。切到「全局」模式时出口 IP 会变，别切全局')
+
+def global_direct_log(n=5, days=30):
+    # 读 Clash Verge 服务日志，找「没命中规则、走了 GLOBAL[DIRECT]」的记录（只读）
+    pats = [r'C:\ProgramData\clash-verge-service\users\*\logs\service_*.log',
+            os.path.expandvars(r'%APPDATA%\io.github.clash-verge-rev.clash-verge-rev\logs\*.log')]
+    files = [f for pt in pats for f in glob.glob(pt)]
+    cut = time.time() - days * 86400
+    hits = []
+    for f in files:
+        try:
+            if os.path.getmtime(f) < cut: continue
+            with open(f, 'rb') as fh:
+                fh.seek(max(0, os.path.getsize(f) - 8 * 1024 * 1024))   # 只看每个文件最后 8MB
+                for line in fh.read().decode('utf-8', 'replace').splitlines():
+                    if 'GLOBAL[DIRECT]' in line:
+                        ts = re.search(r'\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?', line)
+                        tg = re.findall(r'(?:-->|\])\s*([^\s\[\]]+?):\d+\s', line)
+                        hits.append(((ts.group(0).replace('T', ' ') if ts else ''), tg[-1] if tg else line.strip()[:80]))
+        except Exception: pass
+    hits.sort()
+    return len(files), hits
+
 def quick_check(o):
     o.head('Clash')
     cfg = None
@@ -121,8 +170,7 @@ def quick_check(o):
           '最后两条是「其余走出口」和「兜底拒绝」', str([(r['type'], r['proxy']) for r in rules[-2:]]))
 
     o.head('策略组')
-    g = get('/proxies/GLOBAL')['now']
-    o.say(g != 'DIRECT', 'GLOBAL 没有选直连', g)
+    global_check(o, mode, EXIT)
     if EXIT:
         ex = get('/proxies/' + q(EXIT))
         o.say('DIRECT' not in ex.get('all', []), f'出口组「{EXIT}」里没有直连', '当前：' + str(ex.get('now')))
@@ -136,6 +184,13 @@ def quick_check(o):
         for name in ('跳板', '前置机场'):
             try: o.info(f'「{name}」当前选的是', get('/proxies/' + q(name))['now'])
             except Exception: pass
+
+    nf, hits = global_direct_log()
+    if hits:
+        key = [h for h in hits if re.search(r'claude|anthropic|google|youtube|gstatic', h[1])]
+        last = '；'.join(f'{t} {d}' for t, d in hits[-5:])
+        o.say(None, '日志里有走过直连的记录（GLOBAL[DIRECT]）', f'最近 30 天 {len(hits)} 条' + (f'，其中 Claude/Google 相关 {len(key)} 条' if key else '') + f'。最近几条：{last}。说明以前切过「全局」模式，告诉帮你配置的人')
+    elif nf: o.info('日志里没有走过直连的记录', f'查了 {nf} 个 Clash 日志文件（最近 30 天）')
 
     o.head('出口 IP')
     exit_ip = None
@@ -720,6 +775,7 @@ class Api:
         if fails:
             cant = [x for x in ('能打开 Google', '能打开 Claude') if x in fails]
             head = ('现在打不开 ' + ' 和 '.join(x[3:] for x in cant)) if cant else f'有 {len(fails)} 项失败'
+            if any(f.startswith('现在正在直连') for f in fails): head = '现在正在直连，不要登录 Claude / Google'
             return {'kind': 'bad', 'text': f'{head}：{"、".join(fails[:5])}{"……" if len(fails) > 5 else ""}',
                     'sub': '先别登录 Google / Claude。可以先重启一下 Clash Verge 再点「快速体检」；还不行就点右上角「请人帮我看」。'}
         if skip: return {'kind': 'idle', 'text': f'「{"、".join(skip)}」还没做完', 'sub': '多半是 Windows「是否允许更改」没点「是」。再点一次那张卡片，弹出时点「是」；没看到就点任务栏里闪烁的盾牌图标。'}
