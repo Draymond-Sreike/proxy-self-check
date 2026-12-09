@@ -4,7 +4,7 @@
 import os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v2.5'
+VERSION = 'v2.6'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 BROWSER_SECONDS = 90       # 浏览器实测最长秒数；5 个网站都出现后再看 20 秒就提前结束
 NOWIN = 0x08000000         # 子进程不弹黑窗口
@@ -152,6 +152,17 @@ def quick_check(o):
     v6 = curl('https://api64.ipify.org')
     o.say(':' not in v6, '没有暴露本地 IPv6', v6 or '（无返回）')
     if exit_ip: ip_type(o, exit_ip)
+
+    o.head('能不能打开 Google 和 Claude')
+    gc = run(['curl.exe', '-s', '--noproxy', '*', '-o', 'NUL', '-w', '%{http_code}', '--max-time', '15', 'https://www.google.com/generate_204'], 25)
+    g_ok = gc == '204'
+    o.say(g_ok, '能打开 Google', '正常' if g_ok else f'打不开（{"超时" if gc in ("", "000") else "返回 " + gc}）')
+    tr = curl('https://claude.ai/cdn-cgi/trace')
+    loc = (re.search(r'^loc=(\w+)', tr, re.M) or [None, None])[1]
+    cip = (re.search(r'^ip=(\S+)', tr, re.M) or [None, None])[1]
+    c_ok = bool(loc) and loc not in ('CN', 'HK', 'MO', 'RU', 'BY', 'IR', 'KP', 'CU', 'SY')
+    o.say(c_ok, '能打开 Claude', f'Claude 看到你在 {loc}（IP {cip}）' if loc else '打不开（超时）')
+    o.usable = g_ok and c_ok
 
     o.head('DNS 和 UDP')
     hosts = ['www.google.com', 'accounts.google.com', 'claude.ai', 'www.youtube.com']
@@ -484,7 +495,7 @@ class Api:
         return {'version': VERSION, 'chrome': bool(CHROME), 'last': self.last,
                 'profiles': [{'dir': d, 'name': n} for d, n in self.profs]}
     def start(self, key, prof=None):
-        if self.busy: return False
+        if self.busy: return self.busy == key   # 同一项已经在做（比如打开时自动开始的快速体检），当作已开始
         fn = {'quick': quick_check, 'deep': deep_check, 'guard': guard_status, 'off': guard_off}.get(key)
         args = ()
         if key == 'browser':
@@ -501,7 +512,7 @@ class Api:
             try: fn(o, *args)
             except Exception as e: o.say(False, '程序出错', repr(e)[:300])
             with self.lock:
-                r['fails'], r['done'], r['skipped'] = o.fails, True, o.skipped; self.busy = None
+                r['fails'], r['done'], r['skipped'], r['usable'] = o.fails, True, o.skipped, getattr(o, 'usable', None); self.busy = None
                 self.status = (f'「{TITLE[key]}」没做成，可以再点一次。' if o.skipped else f'「{TITLE[key]}」做完了，可以点下一张。'); self.ver += 1
         threading.Thread(target=work, daemon=True).start()
         return True
@@ -522,12 +533,18 @@ class Api:
         done = [TITLE[k] for k in ORDER if k in self.res and self.res[k]['done'] and k != 'off']
         skip = [TITLE[k] for k in ORDER if k in self.res and self.res[k].get('skipped') and k != 'off']
         sk = f'「{"、".join(skip)}」没做成，可以再点一次。' if skip else ''
-        if not done and not fails: return {'kind': 'idle', 'text': '先点「快速体检」，大约 1 分钟。'}
-        if fails: return {'kind': 'bad', 'text': f'有 {len(fails)} 项失败：{"、".join(fails[:5])}{"……" if len(fails) > 5 else ""}',
-                          'sub': '先别登录 Google / Claude。点「导出报告」，把桌面上的文件发给帮你配置的人。'}
+        if not done and not fails: return {'kind': 'idle', 'text': '正在自动查「能不能用」，大约 1 分钟……' if self.busy == 'quick' else '先点「快速体检」，大约 1 分钟。'}
+        q = self.res.get('quick') or {}
+        if fails:
+            cant = [x for x in ('能打开 Google', '能打开 Claude') if x in fails]
+            head = ('现在打不开 ' + ' 和 '.join(x[3:] for x in cant)) if cant else f'有 {len(fails)} 项失败'
+            return {'kind': 'bad', 'text': f'{head}：{"、".join(fails[:5])}{"……" if len(fails) > 5 else ""}',
+                    'sub': '先别登录 Google / Claude。可以先重启一下 Clash Verge 再点「快速体检」；还不行就点「导出报告」，把桌面上的文件发给帮你配置的人。'}
         notes = sum(1 for k in ORDER if k in self.res for kind, _, _ in self.res[k]['lines'] if kind == 'note')
         ns = f'有 {notes} 项黄色「注意」（比如网慢、IP 类型），不影响安全，可以看一眼。' if notes else ''
-        if 'browser' not in self.res: return {'kind': 'ok', 'text': '目前没发现会泄露的问题', 'sub': ns + sk + '建议再做一次「浏览器实测」。'}
+        if 'browser' not in self.res:
+            if q.get('usable'): return {'kind': 'ok', 'text': '可以正常用：Google 和 Claude 都能打开，也没发现泄露', 'sub': ns + sk + '每天开机查这一项就够。第一次配置、或改过设置后，再把其它几张卡片都做一遍。'}
+            return {'kind': 'ok', 'text': '目前没发现会泄露的问题', 'sub': ns + sk + '建议再做一次「浏览器实测」。'}
         return {'kind': 'ok', 'text': '没发现会泄露的问题，可以正常用', 'sub': (ns + sk) or '全部通过。'}
     def report_text(self):
         sm = self.summary()

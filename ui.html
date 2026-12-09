@@ -136,6 +136,7 @@ window.addEventListener('load',async()=>{
   if(!info.chrome){sel.innerHTML='<option>没找到 Chrome</option>';sel.disabled=true}
   else if(!info.profiles.length)sel.innerHTML='<option value="">默认</option>';
   else info.profiles.forEach(p=>{const o=new Option(p.name+(p.dir===info.last?'（上次用的）':''),p.dir);if(p.dir===info.last)o.selected=true;sel.add(o)});
+  try{const s0=await pywebview.api.poll(-1);if(s0&&!s0.busy&&!s0.sections.length)pywebview.api.start('quick')}catch(e){}  // 一打开就自动做「快速体检」
   loop();
 });
 </script></body></html>
