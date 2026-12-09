@@ -4,7 +4,7 @@
 import hashlib, os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v3.3'
+VERSION = 'v3.4'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 BROWSER_SECONDS = 90       # 浏览器实测最长秒数；5 个网站都出现后再看 20 秒就提前结束
 NOWIN = 0x08000000         # 子进程不弹黑窗口
@@ -58,6 +58,7 @@ def mask(t):
     return t
 
 # ---------------- 管理员运行（弹 Windows 确认框，等结果） ----------------
+TICK = [None]   # 正在做的那一项的状态栏回调，用来告诉顾客「在等你点是」还是「已经在查」
 def run_elevated(ps1, args='', extra_after='', timeout=300):
     """以管理员身份跑一个 ps1，返回 (输出文本, 退出码)；用户点了「否」返回 (None, None)。"""
     # 不用 tempfile.mkdtemp：3.12 起它只给当前权限访问，管理员写进去的结果普通权限读不了
@@ -71,9 +72,11 @@ def run_elevated(ps1, args='', extra_after='', timeout=300):
     owner = ctypes.windll.user32.GetForegroundWindow()   # 顾客刚点卡片，前台就是自检窗口；把它当主人，确认框才会弹到最前面
     try: ctypes.windll.user32.AllowSetForegroundWindow(-1)
     except Exception: pass
+    if TICK[0]: TICK[0]('等你点「是」：Windows 弹出了「是否允许更改」，请点「是」。没看到弹窗就点任务栏里闪烁的盾牌图标。')
     r = ctypes.windll.shell32.ShellExecuteW(owner, 'runas', 'powershell.exe',
                                             f'-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{wrap}"', None, 0)
     if r <= 32: return None, None
+    if TICK[0]: TICK[0]('已经点了「是」，正在检查，请稍等……')
     end = time.time() + timeout
     while time.time() < end and not os.path.exists(done): time.sleep(1)
     time.sleep(0.5)
@@ -404,6 +407,7 @@ def browser_test(o, prof, pname, ls, tick):
     if seen and not bad: save_snap(prof)
     new = [h for h in chrome_windows() if h not in before]
     for h in new: ctypes.windll.user32.PostMessageW(ctypes.c_void_p(h), 0x0010, 0, 0)   # WM_CLOSE，和点右上角 × 一样
+    if not new: o.info('测试打开的网页', '没认出单独的新窗口（可能开在了你原来的 Chrome 里），没有自动关，可以手动关掉这几个标签页')
     if new:
         time.sleep(3); now = chrome_windows(); left = [h for h in new if h in now]; kept = sum(1 for h in before if h in now)
         o.info('测试打开的 Chrome 窗口', ('已自动关掉' if not left else f'还有 {len(left)} 个没关掉，可以手动关（不影响结果）') + (f'；原来开着的 {kept} 个 Chrome 窗口没动' if before else ''))
@@ -657,6 +661,7 @@ class Api:
         self.busy = key; self.status = f'正在做「{TITLE[key]}」，请稍等，不要关窗口……'
         TELE.track('start', key); t0 = time.time()
         if key in ('deep', 'guard', 'off'): self.status += '马上会弹出 Windows「是否允许更改」，请点「是」；没看到的话，点任务栏里闪烁的盾牌图标。'
+        TICK[0] = self.tick
         r = self.res[key] = {'lines': [], 'fails': [], 'time': time.strftime('%H:%M:%S'), 'done': False}
         def emit(kind, a, b):
             with self.lock: r['lines'].append((kind, a, b)); self.ver += 1
@@ -791,7 +796,7 @@ if __name__ == '__main__':
     url = f'http://127.0.0.1:{port}/#{TOKEN}'
     if EDGE:
         prof = os.path.join(os.environ.get('LOCALAPPDATA', tempfile.gettempdir()), 'ProxySelfCheck', 'edge')
-        subprocess.Popen([EDGE, f'--app={url}', f'--user-data-dir={prof}', '--window-size=1060,820',
+        subprocess.Popen([EDGE, f'--app={url}', f'--user-data-dir={prof}', '--window-size=860,600',
                           '--no-first-run', '--no-default-browser-check', '--disable-sync', '--disable-extensions'])
     else:
         os.startfile(url)
