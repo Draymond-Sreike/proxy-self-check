@@ -33,8 +33,8 @@ button{font:inherit}
 .body{flex:1;min-height:0;position:relative}
 .view{position:absolute;inset:0;padding:16px 20px 0;overflow:auto}
 #detail{display:none;background:var(--bg)}
-.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
-.tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 14px 12px;cursor:pointer;transition:.15s;position:relative}
+.tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px 12px 12px;cursor:pointer;transition:.15s;position:relative}
 .tile:hover{border-color:#bcd0ff;box-shadow:0 6px 18px #2f6bff18;transform:translateY(-1px)}
 .tile .ic{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;font-size:19px;background:var(--blue2)}
 .tile .n{font-weight:700;font-size:14px;margin-top:10px}.tile .d{color:var(--sub);font-size:12px;margin-top:1px;min-height:36px}
@@ -43,6 +43,7 @@ button{font:inherit}
 .st.ok{color:var(--ok)}.st.ok i{background:var(--ok)}.st.bad{color:var(--bad)}.st.bad i{background:var(--bad)}
 .st.run{color:var(--blue)}.st.run i{background:var(--blue);animation:bl .9s infinite alternate}.st.skip{color:var(--note)}.st.skip i{background:var(--note)}
 @keyframes bl{to{opacity:.2}}
+.tile.ban .ic{background:#fff1e6}
 .tile .more{position:absolute;right:12px;bottom:12px;color:#b5bccb;font-size:16px}
 .tip{margin-top:14px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;color:var(--sub);font-size:12.5px;display:flex;gap:8px;align-items:center}
 .tip b{color:var(--ink);font-weight:600}
@@ -102,6 +103,7 @@ pre{margin:0 14px 12px;background:#f7f8fb;border-radius:10px;padding:10px;font:1
       <div class="tile" data-t="browser"><div class="ic">🌐</div><div class="n">浏览器实测</div><div class="d">你的 Chrome 有没有绕开代理</div><div class="st"><i></i><span>未检查</span></div><span class="more">›</span></div>
       <div class="tile" data-t="deep"><div class="ic">🛡</div><div class="n">深度检查</div><div class="d">电脑里有没有木马、假证书</div><div class="st"><i></i><span>未检查</span></div><span class="more">›</span></div>
       <div class="tile" data-t="guard"><div class="ic">🔒</div><div class="n">断网开关</div><div class="d">代理断了会不会偷偷走国内网络</div><div class="st"><i></i><span>未检查</span></div><span class="more">›</span></div>
+      <div class="tile ban" data-t="ban"><div class="ic">🔍</div><div class="n">封号排查</div><div class="d">号被封了？查一下是不是代理漏了</div><div class="st"><i></i><span>需要时再做</span></div><span class="more">›</span></div>
     </div>
     <div class="tip" id="tip">💡 <span id="tipt">每天开机打开一次就行，会自动做「快速体检」。第一次用时，把四项都点一遍。</span></div>
   </div>
@@ -123,11 +125,12 @@ const $=id=>document.getElementById(id);
 let ver=-1, info=null, S=null, view=null;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const KEYS=['quick','browser','deep','guard'];
-const NAME={quick:'快速体检',browser:'浏览器实测',deep:'深度检查',guard:'断网开关'};
+const NAME={quick:'快速体检',browser:'浏览器实测',deep:'深度检查',guard:'断网开关',ban:'封号排查'};
 const INTRO={
  quick:'真的去打开 Google 和 Claude，看 Claude 认为你在哪个国家；再查出口 IP、域名查询（DNS）、视频通话类流量（UDP）有没有漏到国内，断网开关有没有开。这些是「能不能用、会不会增加被封的风险」最要紧的几条。软件只能查出常见问题，不能保证账号一定不被封。',
  browser:'快速体检是软件自己发的测试，不经过你的浏览器。Chrome 有自己的「安全 DNS」，插件也能改代理，这些会让浏览器绕开代理。这一项用你的 Chrome 真的打开 Google、Claude，看每一条连接是不是都走了代理。第一次配置、改了 Chrome 设置或插件后做。',
  deep:'有的电脑被装了木马或假证书，代理配得再对，网页也会被偷看或改掉，账号容易被风控。这一项查假证书、可疑驱动和已知木马的痕迹，只查不删。要点一次 Windows 的「是」，因为要管理员权限才看得到。第一次配置、登录账号前一定要做。',
+ ban:'翻 Clash 的日志，看封号前后 Claude / Google 有没有用国内网络直连出去（比如误切到「全局」模式、规则没命中）。只看和 Claude / Google 有关的记录，别的网站只统计条数。要点一次「是」，因为最关键的那份日志要管理员权限才能读。只查不改。',
  guard:'代理掉线时，电脑会自动断网，不会悄悄改用国内网络连海外网站。这一项确认断网开关装好了、开着、重启后也会自己恢复。也要点一次「是」。第一次配置后做一次。'};
 
 function ask(title,text,okText='确定',warn=false,cancel='取消'){return new Promise(res=>{
@@ -149,6 +152,11 @@ async function start(k){
     const opts=info.profiles.length?info.profiles.map(p=>`<option value="${esc(p.dir)}" ${p.dir===info.last?'selected':''}>${esc(p.name)}${p.dir===info.last?'（上次用的）':''}</option>`).join(''):'<option value="">默认</option>';
     if(!await form('浏览器实测',`<p style="margin:0 0 10px;color:#444">会用 Chrome 自动打开 Google、YouTube、Claude 等 5 个网页，最长 90 秒，测完自动关掉。只打开，不用登录。</p><label>用哪个 Chrome 用户</label><select id="prof">${opts}</select>`,'开始'))return;
     api.start('browser',$('prof').value||null);return}
+  if(k==='ban'){
+    if(!await form('封号排查',`<label>被封的时间（北京时间，可以不填）</label><input id="bant" maxlength="40" placeholder="例如 2026-12-06 或 12-01~12-07">
+<p style="margin:-6px 0 12px;color:var(--sub);font-size:12px">记不清的话：搜邮箱里 Anthropic 发来的封号邮件，邮件时间就是封号时间；或者填个大概范围，比如 12-01~12-07。</p>
+<p style="margin:0 0 12px;color:#444">会翻 Clash 的日志，只看不改。接下来 Windows 会弹一次「是否允许更改」，请点「是」。</p>`,'开始'))return;
+    api.start('ban',$('bant').value||'');return}
   if(k==='deep'&&!await ask('深度检查','查电脑有没有被装假证书、可疑驱动（约 1～3 分钟），只看不改。\n\n接下来 Windows 会弹窗问「是否允许更改」，请点「是」。','开始'))return;
   if(k==='guard'&&!await ask('断网开关','查看断网开关有没有在工作，只看不改。\n\nWindows 会弹窗问「是否允许更改」，请点「是」。','开始'))return;
   api.start(k);
@@ -163,6 +171,12 @@ async function helpMe(){
   const r=await api.help_me();
   if(!r.ok){await ask('没发出去',r.msg,'好的',false,'');return}
   await form('已发送，扫码加我们',`<div class="qrbox"><div style="color:var(--sub)">你的编号</div><div class="cid">${esc(r.cid)}</div><img src="/qr.png" alt="微信二维码"><div>用微信扫码加我们，把上面的编号发过来，<br>我们就能看到你的检查结果，帮你看问题。</div></div>`,'好的','');}
+async function banSend(){
+  const r=await api.ban_report();if(!r.ok){await ask('还没有结果','先做一次封号排查。','好的',false,'');return}
+  if(!await form('要发给我们的内容（请先看一眼）',`<pre style="max-height:300px;margin:0 0 12px">${esc(r.text)}</pre><p style="margin:0 0 12px;color:#444">只含和 Claude / Google 有关的记录，别的网站只有条数。</p>`,'发送','不用了'))return;
+  const s=await api.ban_send();
+  if(!s.ok){await ask('没发出去',s.msg,'好的',false,'');return}
+  await form('已发送，扫码加我们',`<div class="qrbox"><div style="color:var(--sub)">你的编号</div><div class="cid">${esc(s.cid)}</div><img src="/qr.png" alt="微信二维码"><div>用微信扫码加我们，把上面的编号发过来，<br>我们就能看到这份封号排查结果。</div></div>`,'好的','');}
 async function feedback(){api.click('feedback');
   if(!await form('有疑问 / 提建议','<label>哪里看不懂、哪一步卡住了、想要什么功能，都可以写</label><textarea id="fbt" rows="5"></textarea>','发送'))return;
   const r=await api.feedback($('fbt').value);await ask(r.ok?'已发送':'没发出去',r.ok?'谢谢！我们会看到。':r.msg,'好的',false,'');}
@@ -175,7 +189,9 @@ async function guardOff(){
   api.start('off');open('off');}
 
 function stOf(k){const x=sec(k);
-  if(!x)return['','未检查'];
+  if(!x)return['',k==='ban'?'需要时再做':'未检查'];
+  if(k==='ban'&&x.done&&!x.fails){const n=(x.lines.find(l=>l[0]!=='head')||[])[0];return n==='note'?['skip','无法确定']:['ok','没找到代理漏的证据']}
+  if(k==='ban'&&x.done&&x.fails)return['bad','找到直连证据'];
   if(!x.done)return['run','检查中…'];
   if(x.skipped)return['skip','没做成，再点一次'];
   if(x.fails)return['bad',x.fails+' 项有问题'];
@@ -201,7 +217,7 @@ function renderDetail(){
   const k=view,x=sec(k),busy=S&&S.busy,title=k==='off'?'关闭断网开关':NAME[k];
   const [c,t]=k==='off'?(x&&!x.done?['run','进行中…']:['',x?'做完了':'']):stOf(k);
   let h=`<div class="dh"><button class="back" id="bk">‹ 返回</button><span class="tt">${esc(title)}</span>${x?`<span class="tm">${x.time}</span>`:''}<span class="st ${c}" style="margin:0 0 0 6px"><i></i><span>${t}</span></span><span class="sp"></span>`+
-    (k!=='off'?`<button class="redo" id="redo" ${busy?'disabled':''}>${x?'再查一次':'开始检查'}</button>`:'')+`</div>`;
+    (k==='ban'&&x&&x.done?`<button class="back" id="bansend" style="margin-right:6px">发给我们看</button>`:'')+(k!=='off'?`<button class="redo" id="redo" ${busy?'disabled':''}>${x?'再查一次':'开始检查'}</button>`:'')+`</div>`;
   if(INTRO[k])h+=`<details class="intro" id="intro"><summary>这一项查什么、为什么要做？</summary><div style="margin-top:6px">${INTRO[k]}</div></details>`;
   if(!x)h+='<div class="empty">还没查过。点右上角「开始检查」。</div>';
   else{
@@ -216,8 +232,8 @@ function renderDetail(){
       const ks=gr.items.map(i=>i[0]);
       const gk=ks.includes('bad')?'bad':ks.includes('note')?'note':ks.includes('ok')?'ok':'info';
       const n=gr.items.filter(i=>i[0]!=='raw').length,nb=ks.filter(z=>z==='bad').length,nn=ks.filter(z=>z==='note').length;
-      const cnt=nb?`${nb} 项有问题`:nn?`${nn} 项注意`:gk==='ok'?`${n} 项正常`:`${n} 条信息`;
-      h+=`<details class="grp" ${gk==='bad'||gk==='note'||(!x.done&&gr===groups[groups.length-1])?'open':''}><summary><span class="gi ${gk}">${{ok:'✓',bad:'✗',note:'!',info:'i'}[gk]}</span>${esc(gr.name)}<span class="c">${cnt}</span></summary>`;
+      const cnt=!n?'点开看':nb?`${nb} 项有问题`:nn?`${nn} 项注意`:gk==='ok'?`${n} 项正常`:`${n} 条信息`;
+      h+=`<details class="grp" ${gk==='bad'||gk==='note'||(k==='ban'&&gr===groups[0])||(!x.done&&gr===groups[groups.length-1])?'open':''}><summary><span class="gi ${gk}">${{ok:'✓',bad:'✗',note:'!',info:'i'}[gk]}</span>${esc(gr.name)}<span class="c">${cnt}</span></summary>`;
       for(const [kind,a,b] of gr.items){
         if(kind==='raw')h+=`<pre>${esc(a)}</pre>`;
         else h+=`<div class="it"><span class="dot ${kind}"></span><div><div class="nm ${kind==='bad'?'bad':''}">${esc(a)}</div>${b?`<div class="dt">${esc(b)}</div>`:''}</div></div>`;
@@ -229,7 +245,7 @@ function renderDetail(){
   const keep=[...document.querySelectorAll('#detail details.grp')].map(d=>d.open);const ki=$('intro')&&$('intro').open;   // 保留用户手动展开/收起的状态
   $('detail').innerHTML=h;
   const ds=document.querySelectorAll('#detail details.grp');if(keep.length===ds.length)ds.forEach((d,i)=>d.open=keep[i]);if(ki&&$('intro'))$('intro').open=true;
-  $('bk').onclick=home;if($('redo'))$('redo').onclick=()=>start(k);
+  $('bk').onclick=home;if($('bansend'))$('bansend').onclick=banSend;if($('redo'))$('redo').onclick=()=>start(k);
 }
 
 document.querySelectorAll('.tile').forEach(e=>e.onclick=()=>{const k=e.dataset.t,x=sec(k);if(!x||x.skipped&&!(S&&S.busy))start(k);open(k)});

@@ -4,7 +4,7 @@
 import hashlib, os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v3.6'
+VERSION = 'v3.7'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 BROWSER_SECONDS = 90       # 浏览器实测最长秒数；5 个网站都出现后再看 20 秒就提前结束
 NOWIN = 0x08000000         # 子进程不弹黑窗口
@@ -649,8 +649,36 @@ def guard_off(o):
     o.emit('raw', txt, '')
 
 # ---------------- 界面：本机 127.0.0.1 小网页服务 + Edge 独立窗口（不用第三方 exe/dll，智能应用控制不拦） ----------------
+# ---------------- 封号排查（模块 ban_check.py 由封号排查会话维护，这里只接线） ----------------
+try: import ban_check
+except Exception:   # 源码运行时模块在 ..\封号排查\
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '封号排查'))
+    try: import ban_check
+    except Exception: ban_check = None
+BAN_LAST = [None]   # 最近一次封号排查的结果（要发给我们时用）
+
+def ban_scan(o, ban_text, extra):
+    o.head('结论')
+    if not ban_check: o.say(False, '封号排查模块没找到', '软件不完整，重新下载一次'); return
+    r = ban_check.run(run_elevated, ban_text, extra=extra, last_dir=lambda: LAST_ELEV[0])
+    BAN_LAST[0] = r
+    v = r.get('verdict')
+    o.say(True if v == 'none' else None if v == 'uncovered' else False, r.get('head', ''), '' if r.get('admin') else '没点「是」，Clash 服务日志没读到，结论可能不全')
+    # 报告按【】分节，每节一个可折叠的块
+    cur, buf = None, []
+    def flush():
+        if cur and any(x.strip() for x in buf): o.head(cur); o.emit('raw', '\n'.join(buf).strip('\n'), '')
+    for line in r.get('report', '').splitlines()[1:]:
+        m = re.match(r'【([^】]+)】(.*)', line)
+        if m:
+            flush(); cur, buf = m.group(1), ([m.group(2).strip()] if m.group(2).strip() else [])
+        else:
+            if cur is None: cur = '说明'
+            buf.append(line)
+    flush()
+
 ORDER = ['quick', 'browser', 'deep', 'guard', 'off']
-TITLE = {'quick': '快速体检', 'browser': '浏览器实测', 'deep': '深度检查', 'guard': '断网开关状态', 'off': '关闭断网开关'}
+TITLE = {'quick': '快速体检', 'browser': '浏览器实测', 'deep': '深度检查', 'guard': '断网开关状态', 'off': '关闭断网开关', 'ban': '封号排查'}
 TAGW = {'ok': '通过', 'bad': '失败', 'note': '注意', 'info': '信息'}
 
 # ---------------- 使用情况上报（顾客同意后才发；不发密码） ----------------
@@ -743,17 +771,37 @@ class Api:
                                   'body': self.report_text() + ('\n（还没做的：' + '、'.join(missing) + '）' if missing else '')}, 40)
             return {'ok': True, 'cid': TELE.s.get('cid', '')}
         except Exception: return {'ok': False, 'msg': '网络不通，没发出去。可以点「导出报告」存到桌面，再用微信发给我们。'}
+    def ban_extra(self):
+        # 从最近一次快速体检里带几条旁证给封号排查
+        q = self.res.get('quick')
+        if not q: return ['（这次打开还没做快速体检，没有当前配置的旁证）']
+        want = ('运行模式是「规则」', 'GLOBAL 没有选直连', '现在正在直连', '最后两条是「其余走出口」和「兜底拒绝」', '防火墙默认拦截出站（断网开关在工作）',
+                '没有别的代理/VPN 软件在运行', '没有别的虚拟网卡在用', '出口 IP 在海外')
+        return [f'现在：[{TAGW[k]}] {a}' + (f'：{b}' if b else '') for k, a, b in q['lines'] if k in ('ok', 'bad', 'note') and str(a).startswith(want)]
+    def ban_report(self):
+        r = BAN_LAST[0]
+        return {'ok': bool(r), 'text': mask(r['report']) if r else ''}
+    def ban_send(self):
+        r = BAN_LAST[0]
+        if not r: return {'ok': False, 'msg': '还没做封号排查。'}
+        TELE.track('click', 'ban_send')
+        try:
+            TELE.post('/report', {'summary': '【封号排查】' + r.get('head', ''), 'body': mask(r['report'])}, 40)
+            return {'ok': True, 'cid': TELE.s.get('cid', '')}
+        except Exception: return {'ok': False, 'msg': '网络不通，没发出去。等网好了再点一次。'}
     def start(self, key, prof=None):
         if self.busy: return self.busy == key   # 同一项已经在做（比如打开时自动开始的快速体检），当作已开始
         fn = {'quick': quick_check, 'deep': deep_check, 'guard': guard_status, 'off': guard_off}.get(key)
         args = ()
+        if key == 'ban':
+            fn, args = ban_scan, (str(prof or '').strip()[:60], self.ban_extra())
         if key == 'browser':
             if not CHROME: return False
             pname = next((n for d, n in self.profs if d == prof), '默认')
             fn, args = browser_test, (prof, pname, self.ls, self.tick)
         self.busy = key; self.status = f'正在做「{TITLE[key]}」，请稍等，不要关窗口……'
         TELE.track('start', key); t0 = time.time()
-        if key in ('deep', 'guard', 'off'): self.status += '马上会弹出 Windows「是否允许更改」，请点「是」；没看到的话，点任务栏里闪烁的盾牌图标。'
+        if key in ('deep', 'guard', 'off', 'ban'): self.status += '马上会弹出 Windows「是否允许更改」，请点「是」；没看到的话，点任务栏里闪烁的盾牌图标。'
         TICK[0] = self.tick
         r = self.res[key] = {'lines': [], 'fails': [], 'time': time.strftime('%H:%M:%S'), 'done': False}
         def emit(kind, a, b):
@@ -774,7 +822,7 @@ class Api:
         with self.lock:
             if ver == self.ver: return None
             secs = []
-            for k in ORDER:
+            for k in ORDER + ['ban']:
                 r = self.res.get(k)
                 if not r: continue
                 secs.append({'key': k, 'title': TITLE[k], 'time': r['time'], 'done': r['done'], 'skipped': r.get('skipped', False), 'fails': len(r['fails']),
@@ -872,7 +920,7 @@ def serve(api):
         def do_POST(self):
             if self.headers.get('X-Token') != TOKEN: return self.send(403, b'{}')
             m = self.path.strip('/').split('/')[-1]
-            if m not in ('info', 'start', 'poll', 'export', 'settings', 'click', 'feedback', 'send_report', 'help_me'): return self.send(404, b'{}')
+            if m not in ('info', 'start', 'poll', 'export', 'settings', 'click', 'feedback', 'send_report', 'help_me', 'ban_report', 'ban_send'): return self.send(404, b'{}')
             n = int(self.headers.get('Content-Length') or 0)
             args = json.loads(self.rfile.read(n) or b'[]') if n else []
             LAST_SEEN[0] = time.time()
