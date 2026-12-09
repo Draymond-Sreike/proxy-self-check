@@ -10,6 +10,7 @@ button{font:inherit}
 
 /* 顶部状态区 */
 .top{position:relative;color:#fff;padding:14px 22px 18px;background:linear-gradient(135deg,#3a6df0,#5b4ff0);transition:background .5s;flex:none}
+.top.slim{padding:10px 22px 12px}.top.slim .main{margin-top:6px}.top.slim .ring{width:56px;height:56px}.top.slim .ring .ic{font-size:24px}.top.slim .txt .t{font-size:16px}.top.slim .chips,.top.slim .txt .s{display:none}.top.slim .go{padding:7px 18px;font-size:13px}
 .top.ok{background:linear-gradient(135deg,#10a06a,#1aa2a6)}.top.bad{background:linear-gradient(135deg,#e5533d,#ef8a2b)}
 .bar{display:flex;align-items:center;gap:8px;font-size:13px;opacity:.95}.bar b{font-size:14px}.bar .v{opacity:.7;font-size:11px}
 .bar .sp{flex:1}
@@ -24,7 +25,7 @@ button{font:inherit}
 .ring .ic{position:absolute;inset:0;display:grid;place-items:center;font-size:36px;font-weight:700}
 .txt{flex:1;min-width:0}.txt .t{font-size:19px;font-weight:700;line-height:1.35}.txt .s{opacity:.88;margin-top:3px;font-size:12.5px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}.chips:empty{display:none}
-.chip{font-size:12px;padding:2px 10px;border-radius:99px;background:#ffffff26}.chip.bad{background:#fff;color:var(--bad);font-weight:700}
+.chip{font-size:12.5px;padding:2px 10px;border-radius:99px;background:#ffffff33}.chip.bad{background:#fff;color:var(--bad);font-weight:700}
 .chip::before{margin-right:3px}.chip.ok::before{content:"✓"}.chip.bad::before{content:"✗"}.chip.na::before{content:"?"}
 .go{flex:none;background:#fff;color:#2f55e0;border:none;border-radius:99px;padding:10px 24px;font-size:15px;font-weight:700;cursor:pointer;box-shadow:0 6px 18px #0002;transition:.15s}
 .top.ok .go{color:#0f8f5f}.top.bad .go{color:#d0402f}.go:hover{transform:translateY(-1px)}.go:disabled{opacity:.6;cursor:default;transform:none}
@@ -69,8 +70,8 @@ pre{margin:0 14px 12px;background:#f7f8fb;border-radius:10px;padding:10px;font:1
 .empty{color:var(--sub);text-align:center;padding:30px 0}
 
 /* 底栏 */
-.foot{flex:none;display:flex;align-items:center;gap:16px;padding:8px 20px;border-top:1px solid var(--line);background:#fff;font-size:12px;color:var(--sub)}
-.foot a{color:var(--blue);cursor:pointer}.foot a.off{color:var(--sub)}.foot .sp{flex:1}.foot a.red{color:#c9cdd6}.foot a.red:hover{color:var(--bad)}
+.foot{flex:none;display:flex;align-items:center;gap:16px;padding:8px 20px;border-top:1px solid var(--line);background:#fff;font-size:13px;color:#5b6375}
+.foot a{color:var(--blue);cursor:pointer}.foot a.off{color:var(--sub)}.foot .sp{flex:1}.foot a.red{color:#b3b9c6}.foot a.red:hover{color:var(--bad)}
 
 /* 弹框 */
 .mask{position:fixed;inset:0;background:#10182870;display:none;place-items:center;z-index:9;backdrop-filter:blur(2px)}
@@ -161,8 +162,8 @@ async function start(k){
   if(k==='guard'&&!await ask('断网开关','查看断网开关有没有在工作，只看不改。\n\nWindows 会弹窗问「是否允许更改」，请点「是」。','开始'))return;
   api.start(k);
 }
-function open(k){view=k;api.click('detail_'+k);$('home').style.display='none';$('detail').style.display='block';$('detail').scrollTop=0;renderDetail()}
-function home(){view=null;$('detail').style.display='none';$('home').style.display='block'}
+function open(k){view=k;$('top').classList.add('slim');api.click('detail_'+k);$('home').style.display='none';$('detail').style.display='block';$('detail').scrollTop=0;renderDetail()}
+function home(){view=null;$('top').classList.remove('slim');$('detail').style.display='none';$('home').style.display='block'}
 
 async function helpMe(){
   if(S&&S.busy){await ask('请稍等','有一项检查还在做，做完再点「请人帮我看」。','好的',false,'');return}
@@ -199,7 +200,7 @@ function stOf(k){const x=sec(k);
 
 function render(){
   const s=S,m=s.summary,top=$('top');
-  top.className='top '+(s.busy?'run':m.kind==='ok'?'ok':m.kind==='bad'?'bad':'');
+  top.className='top '+(s.busy?'run':m.kind==='ok'?'ok':m.kind==='bad'?'bad':'')+(view?' slim':'');
   $('ic').textContent=s.busy?'':m.kind==='ok'?'✓':m.kind==='bad'?'!':'i';
   if(s.busy){const w=(s.status||'').startsWith('等你点「是」');$('ht').textContent=w?'等你在 Windows 弹窗里点「是」':`正在${NAME[s.busy]?'做「'+NAME[s.busy]+'」':'检查'}……`;$('hs').textContent=w?s.status.replace(/^等你点「是」：/,''):(s.status||'').replace(/^正在做「[^」]+」，/,'');}
   else{$('ht').textContent=m.text;$('hs').textContent=m.sub||'';}

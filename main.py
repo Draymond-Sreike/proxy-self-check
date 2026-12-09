@@ -4,7 +4,7 @@
 import hashlib, os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v3.7'
+VERSION = 'v3.8'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 BROWSER_SECONDS = 90       # 浏览器实测最长秒数；5 个网站都出现后再看 20 秒就提前结束
 NOWIN = 0x08000000         # 子进程不弹黑窗口
@@ -871,7 +871,9 @@ class Api:
             if q.get('bhint'): return {'kind': 'ok', 'text': '可以用，但建议点一次「浏览器实测」', 'sub': f'{q["bhint"]}，用你的 Chrome 真的打开一次网页确认没漏（最长 90 秒）。' + sk}
             if q.get('usable'): return {'kind': 'ok', 'text': '可以正常用：Google 和 Claude 都能打开，也没发现泄露', 'sub': ns + sk + '每天开机查这一项就够。'}
             return {'kind': 'ok', 'text': '目前没发现会泄露的问题', 'sub': ns + sk + '建议再做一次「浏览器实测」。'}
-        return {'kind': 'ok', 'text': '没发现会泄露的问题，可以正常用', 'sub': (ns + sk) or '全部通过。'}
+        left = [TITLE[k] for k in ('deep', 'guard') if not (self.res.get(k) or {}).get('done') or self.res[k].get('skipped')]
+        if left: return {'kind': 'ok', 'text': '做过的几项都通过，可以正常用', 'sub': ns + sk + f'还有「{"、".join(left)}」没做，第一次用时建议也做一下。'}
+        return {'kind': 'ok', 'text': '没发现会泄露的问题，可以正常用', 'sub': (ns + sk) or '四项都做过，全部通过。'}
     def report_text(self):
         sm = self.summary()
         L = [f'代理自检报告 {VERSION}  {time.strftime("%Y-%m-%d %H:%M:%S")}  电脑名 {os.environ.get("COMPUTERNAME", "")}',
