@@ -4,7 +4,7 @@
 import hashlib, os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v3.8'
+VERSION = 'v3.9'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 BROWSER_SECONDS = 90       # 浏览器实测最长秒数；5 个网站都出现后再看 20 秒就提前结束
 NOWIN = 0x08000000         # 子进程不弹黑窗口

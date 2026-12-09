@@ -34,7 +34,12 @@ button{font:inherit}
 .body{flex:1;min-height:0;position:relative}
 .view{position:absolute;inset:0;padding:16px 20px 0;overflow:auto}
 #detail{display:none;background:var(--bg)}
-.tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.lane{display:flex;align-items:baseline;gap:8px;margin:0 2px 8px;font-size:13px;font-weight:700;color:var(--ink)}.lane span{font-weight:400;font-size:12px;color:var(--sub)}
+.lane.l2{margin-top:16px}
+.tile.ban{display:flex;align-items:center;gap:14px;padding:12px 40px 12px 14px}
+.tile.ban .n{margin-top:0}.tile.ban .d{min-height:0}.tile.ban .bt{flex:1;min-width:0}.tile.ban .st{margin-top:0;flex:none}
+.tile.ban .more{bottom:auto;top:50%;transform:translateY(-50%)}
 .tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px 12px 12px;cursor:pointer;transition:.15s;position:relative}
 .tile:hover{border-color:#bcd0ff;box-shadow:0 6px 18px #2f6bff18;transform:translateY(-1px)}
 .tile .ic{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;font-size:19px;background:var(--blue2)}
@@ -99,13 +104,15 @@ pre{margin:0 14px 12px;background:#f7f8fb;border-radius:10px;padding:10px;font:1
 
 <div class="body">
   <div class="view" id="home">
+    <div class="lane">日常体检<span>平时用这四项，确认代理没漏</span></div>
     <div class="tiles">
       <div class="tile" data-t="quick"><div class="ic">⚡</div><div class="n">快速体检</div><div class="d">能不能用 Google 和 Claude，有没有漏到国内</div><div class="st"><i></i><span>未检查</span></div><span class="more">›</span></div>
       <div class="tile" data-t="browser"><div class="ic">🌐</div><div class="n">浏览器实测</div><div class="d">你的 Chrome 有没有绕开代理</div><div class="st"><i></i><span>未检查</span></div><span class="more">›</span></div>
       <div class="tile" data-t="deep"><div class="ic">🛡</div><div class="n">深度检查</div><div class="d">电脑里有没有木马、假证书</div><div class="st"><i></i><span>未检查</span></div><span class="more">›</span></div>
       <div class="tile" data-t="guard"><div class="ic">🔒</div><div class="n">断网开关</div><div class="d">代理断了会不会偷偷走国内网络</div><div class="st"><i></i><span>未检查</span></div><span class="more">›</span></div>
-      <div class="tile ban" data-t="ban"><div class="ic">🔍</div><div class="n">封号排查</div><div class="d">号被封了？查一下是不是代理漏了</div><div class="st"><i></i><span>需要时再做</span></div><span class="more">›</span></div>
     </div>
+    <div class="lane l2">封号排查<span>号被封了才用，和上面的体检分开</span></div>
+    <div class="tile ban" data-t="ban"><div class="ic">🔍</div><div class="bt"><div class="n">查封号原因</div><div class="d">翻 Clash 日志，看封号前后 Claude / Google 有没有走了国内网络</div></div><div class="st"><i></i><span>需要时再做</span></div><span class="more">›</span></div>
     <div class="tip" id="tip">💡 <span id="tipt">每天开机打开一次就行，会自动做「快速体检」。第一次用时，把四项都点一遍。</span></div>
   </div>
   <div class="view" id="detail"></div>
