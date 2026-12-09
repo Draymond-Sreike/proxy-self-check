@@ -4,7 +4,7 @@
 import os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v2.9'
+VERSION = 'v3.0'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 BROWSER_SECONDS = 90       # 浏览器实测最长秒数；5 个网站都出现后再看 20 秒就提前结束
 NOWIN = 0x08000000         # 子进程不弹黑窗口
@@ -552,6 +552,44 @@ ORDER = ['quick', 'browser', 'deep', 'guard', 'off']
 TITLE = {'quick': '快速体检', 'browser': '浏览器实测', 'deep': '深度检查', 'guard': '断网开关状态', 'off': '关闭断网开关'}
 TAGW = {'ok': '通过', 'bad': '失败', 'note': '注意', 'info': '信息'}
 
+# ---------------- 使用情况上报（顾客同意后才发；不发密码） ----------------
+SERVER = 'https://proxy-self-check.psc-v3y0aj.workers.dev'
+DATA = os.path.join(os.environ.get('LOCALAPPDATA', tempfile.gettempdir()), 'ProxySelfCheck')
+SET_F, Q_F = os.path.join(DATA, 'settings.json'), os.path.join(DATA, 'queue.json')
+def _rj(f, d):
+    try: return json.load(open(f, encoding='utf-8'))
+    except Exception: return d
+def _wj(f, v):
+    try: os.makedirs(DATA, exist_ok=True); json.dump(v, open(f, 'w', encoding='utf-8'), ensure_ascii=False)
+    except Exception: pass
+class Tele:
+    def __init__(self):
+        self.s = _rj(SET_F, {})
+        if not self.s.get('did'): self.s['did'] = secrets.token_hex(8); _wj(SET_F, self.s)
+        self.q = _rj(Q_F, [])[-2000:]
+        self.lk = threading.Lock()
+        threading.Thread(target=self.loop, daemon=True).start()
+    def on(self): return self.s.get('consent') is True
+    def track(self, kind, name, detail=''):
+        if not self.on(): return
+        with self.lk:
+            self.q.append({'ts': int(time.time() * 1000), 'kind': kind, 'name': name, 'detail': detail if isinstance(detail, str) else json.dumps(detail, ensure_ascii=False)})
+            self.q = self.q[-2000:]; _wj(Q_F, self.q)
+    def post(self, path, obj, timeout=20):
+        data = json.dumps(dict(obj, cid=self.s.get('cid', ''), did=self.s['did'], ver=VERSION), ensure_ascii=False).encode('utf-8')
+        req = urllib.request.Request(SERVER + path, data=data, headers={'Content-Type': 'application/json', 'User-Agent': 'ProxySelfCheck'})
+        with urllib.request.urlopen(req, timeout=timeout) as r: return json.loads(r.read() or b'{}')
+    def flush(self):
+        with self.lk: batch = self.q[:200]
+        if not batch or not self.on(): return
+        try: self.post('/e', {'events': batch})
+        except Exception: return          # 网不通就留着，下次再发
+        with self.lk: self.q = self.q[len(batch):]; _wj(Q_F, self.q)
+    def loop(self):
+        while True:
+            time.sleep(15); self.flush()
+TELE = Tele()
+
 class Api:
     def __init__(self):
         self.res, self.busy, self.status, self.ver = {}, None, '', 0
@@ -559,7 +597,24 @@ class Api:
         self.lock = threading.Lock()
     def info(self):
         return {'version': VERSION, 'chrome': bool(CHROME), 'last': self.last,
-                'profiles': [{'dir': d, 'name': n} for d, n in self.profs]}
+                'profiles': [{'dir': d, 'name': n} for d, n in self.profs],
+                'consent': TELE.s.get('consent'), 'cid': TELE.s.get('cid', '')}
+    def settings(self, consent, cid=''):
+        TELE.s['consent'] = bool(consent); TELE.s['cid'] = str(cid or '').strip()[:40]; _wj(SET_F, TELE.s)
+        if consent: TELE.track('click', 'consent_yes'); TELE.track('open', 'app')
+        return True
+    def click(self, name):
+        TELE.track('click', str(name)[:60]); return True
+    def feedback(self, text):
+        text = str(text or '').strip()[:5000]
+        if not text: return {'ok': False, 'msg': '还没写内容'}
+        try: TELE.post('/feedback', {'body': mask(text)}); return {'ok': True}
+        except Exception as e: return {'ok': False, 'msg': '网络不通，没发出去。等网好了再试，或者直接微信告诉帮你配置的人。'}
+    def send_report(self):
+        if not any(self.res.get(k, {}).get('done') for k in ORDER): return {'ok': False, 'msg': '还没有检查结果，先做一下「快速体检」。'}
+        TELE.track('click', 'send_report')
+        try: TELE.post('/report', {'summary': self.summary().get('text', ''), 'body': self.report_text()}, 40); return {'ok': True}
+        except Exception: return {'ok': False, 'msg': '网络不通，没发出去。可以点「导出报告」存到桌面，再用微信发给帮你配置的人。'}
     def start(self, key, prof=None):
         if self.busy: return self.busy == key   # 同一项已经在做（比如打开时自动开始的快速体检），当作已开始
         fn = {'quick': quick_check, 'deep': deep_check, 'guard': guard_status, 'off': guard_off}.get(key)
@@ -569,6 +624,7 @@ class Api:
             pname = next((n for d, n in self.profs if d == prof), '默认')
             fn, args = browser_test, (prof, pname, self.ls, self.tick)
         self.busy = key; self.status = f'正在做「{TITLE[key]}」，请稍等，不要关窗口……'
+        TELE.track('start', key); t0 = time.time()
         if key in ('deep', 'guard', 'off'): self.status += '马上会弹出 Windows「是否允许更改」，请点「是」；没看到的话，点任务栏里闪烁的盾牌图标。'
         r = self.res[key] = {'lines': [], 'fails': [], 'time': time.strftime('%H:%M:%S'), 'done': False}
         def emit(kind, a, b):
@@ -580,6 +636,7 @@ class Api:
             with self.lock:
                 r['fails'], r['done'], r['skipped'], r['usable'], r['bhint'] = o.fails, True, o.skipped, getattr(o, 'usable', None), getattr(o, 'browser_hint', None); self.busy = None
                 self.status = (f'「{TITLE[key]}」没做成，可以再点一次。' if o.skipped else f'「{TITLE[key]}」做完了，可以点下一张。'); self.ver += 1
+            TELE.track('done', key, {'r': 'skip' if o.skipped else ('fail' if o.fails else 'pass'), 'fails': o.fails[:20], 'secs': int(time.time() - t0)})
         threading.Thread(target=work, daemon=True).start()
         return True
     def tick(self, t):
@@ -651,6 +708,7 @@ class Api:
             L.append('')
         return mask('\n'.join(L))
     def export(self):
+        TELE.track('start', 'export')
         if not self.res: return {'ok': False, 'msg': '还没有结果，先做「快速体检」。'}
         fn = os.path.join(desktop(), '代理自检报告_' + time.strftime('%m%d_%H%M') + '.txt')
         try:
@@ -677,7 +735,7 @@ def serve(api):
         def do_POST(self):
             if self.headers.get('X-Token') != TOKEN: return self.send(403, b'{}')
             m = self.path.strip('/').split('/')[-1]
-            if m not in ('info', 'start', 'poll', 'export'): return self.send(404, b'{}')
+            if m not in ('info', 'start', 'poll', 'export', 'settings', 'click', 'feedback', 'send_report'): return self.send(404, b'{}')
             n = int(self.headers.get('Content-Length') or 0)
             args = json.loads(self.rfile.read(n) or b'[]') if n else []
             LAST_SEEN[0] = time.time()
@@ -690,6 +748,7 @@ def serve(api):
 
 if __name__ == '__main__':
     ui_api = Api()
+    TELE.track('open', 'app')
     port = serve(ui_api)
     url = f'http://127.0.0.1:{port}/#{TOKEN}'
     if EDGE:
@@ -701,4 +760,4 @@ if __name__ == '__main__':
     # 窗口关掉后页面不再来问进度，30 秒后自己退出（正在做检查时不退）
     while True:
         time.sleep(5)
-        if not ui_api.busy and time.time() - LAST_SEEN[0] > 30: break
+        if not ui_api.busy and time.time() - LAST_SEEN[0] > 30: TELE.flush(); break

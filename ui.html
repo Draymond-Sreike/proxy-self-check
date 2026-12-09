@@ -59,6 +59,9 @@ pre{background:#f7f8fb;border-radius:10px;padding:12px;font:12px/1.5 Consolas,mo
 .btns{display:flex;gap:10px;justify-content:flex-end}
 .btn{border:none;border-radius:10px;padding:8px 18px;font:inherit;cursor:pointer;background:#eef0f5;color:var(--ink)}
 .btn.pri{background:var(--blue);color:#fff}.btn.red{background:var(--bad);color:#fff}
+.dlg textarea,.dlg input{width:100%;font:inherit;padding:9px 12px;border:1px solid var(--line);border-radius:10px;margin:4px 0 14px;resize:vertical}
+.dlg label{font-size:14px;color:var(--sub)}.links{display:flex;gap:18px;align-items:center}
+.link2{color:var(--blue);cursor:pointer;font-size:14px}.link2.off{color:var(--sub)}
 @media(max-width:900px){.grid{grid-template-columns:repeat(3,1fr)}}
 </style></head>
 <body><div class="wrap">
@@ -83,7 +86,7 @@ pre{background:#f7f8fb;border-radius:10px;padding:12px;font:12px/1.5 Consolas,mo
 </details>
 <div class="row">
   <div class="pill">浏览器实测用的 Chrome 用户 <select id="prof"></select></div>
-  <div class="link" data-k="off">关闭断网开关…</div>
+  <div class="links"><span class="link2" id="fb">有疑问 / 提建议</span><span class="link2" id="tele"></span><div class="link" data-k="off">关闭断网开关…</div></div>
 </div>
 </div>
 
@@ -91,6 +94,7 @@ pre{background:#f7f8fb;border-radius:10px;padding:12px;font:12px/1.5 Consolas,mo
 <div id="out"><div class="empty">还没有结果</div></div>
 </div>
 
+<div class="mask" id="mask2"><div class="dlg"><h3 id="fh"></h3><div id="fc"></div><div class="btns"><button class="btn" id="fn">取消</button><button class="btn pri" id="fy">确定</button></div></div></div>
 <div class="mask" id="mask"><div class="dlg" id="dlg"><h3 id="dh"></h3><p id="dp"></p><div class="btns"><button class="btn" id="dn">取消</button><button class="btn pri" id="dy">确定</button></div></div></div>
 
 <script>
@@ -103,9 +107,24 @@ function ask(title,text,okText='确定',warn=false,cancel='取消'){return new P
   $('dh').textContent=title;$('dp').textContent=text;$('dy').textContent=okText;$('dn').textContent=cancel;$('dn').style.display=cancel?'':'none';
   $('dy').className='btn '+(warn?'red':'pri');$('dlg').className='dlg'+(warn?' warn':'');$('mask').classList.add('on');
   $('dy').onclick=()=>{$('mask').classList.remove('on');res(true)};$('dn').onclick=()=>{$('mask').classList.remove('on');res(false)};});}
+function form(title,html,okText='确定',cancel='取消'){return new Promise(res=>{
+  $('fh').textContent=title;$('fc').innerHTML=html;$('fy').textContent=okText;$('fn').textContent=cancel;$('mask2').classList.add('on');
+  const done=v=>{$('mask2').classList.remove('on');res(v)};$('fy').onclick=()=>done(true);$('fn').onclick=()=>done(false);});}
+async function consent(){
+  const ok=await form('帮我们把软件做得更好',`<p style="margin:0 0 12px;color:#444">同意的话，软件会把<b>你点了哪些按钮、检查结果是通过还是失败</b>发给帮你配置的人，方便他发现问题、改进软件。<br>不会发送密码。检查报告只有你点「直接发给帮你配置的人」时才会发。<br>以后可以在窗口下方随时关掉。</p>
+<label>你的顾客编号（帮你配置的人给的，没有可以不填）</label><input id="cid" maxlength="40" value="${esc(info.cid||'')}">`,'同意','不同意');
+  const cid=($('cid')||{}).value||'';await pywebview.api.settings(ok,cid);info.consent=ok;info.cid=cid;teleLink();}
+function teleLink(){$('tele').textContent='发送使用情况：'+(info.consent?'开':'关');$('tele').className='link2'+(info.consent?'':' off')}
+async function feedback(){pywebview.api.click('feedback');
+  if(!await form('有疑问 / 提建议','<label>哪里看不懂、哪一步卡住了、想要什么功能，都可以写</label><textarea id="fbt" rows="5"></textarea>','发送'))return;
+  const r=await pywebview.api.feedback($('fbt').value);await ask(r.ok?'已发送':'没发出去',r.ok?'谢谢！帮你配置的人会看到。':r.msg,'好的',false,'');}
 async function act(k){
   const a=pywebview.api;
-  if(k==='export'){const r=await a.export();await ask(r.ok?'已导出到桌面':'导出没成功',r.ok?r.msg+'\n\n把这个文件发给帮你配置的人就行。':r.msg,'好的',false,'');return}
+  if(k==='export'){const r=await a.export();
+    if(!r.ok){await ask('导出没成功',r.msg,'好的',false,'');return}
+    if(await ask('已导出到桌面',r.msg+'\n\n可以把这个文件用微信发给帮你配置的人；也可以点下面按钮直接发过去（会去掉密码）。','直接发给帮你配置的人',false,'不用了')){
+      const s=await a.send_report();await ask(s.ok?'已发送':'没发出去',s.ok?'报告已经发给帮你配置的人了。':s.msg,'好的',false,'');}
+    return}
   if(k==='browser'){if(!info.chrome){await ask('没找到 Chrome','这个工具只认 Chrome。请先装好 Chrome 再做浏览器实测。','好的',false,'');return}
     const p=$('prof').selectedOptions[0];
     if(!await ask('浏览器实测',`会用 Chrome（用户：${p?p.textContent:'默认'}）自动打开 Google、YouTube、Claude 等 5 个网页，最长 90 秒。\n只打开，不用登录。`,'开始'))return;
@@ -148,6 +167,9 @@ window.addEventListener('load',async()=>{
   else if(!info.profiles.length)sel.innerHTML='<option value="">默认</option>';
   else info.profiles.forEach(p=>{const o=new Option(p.name+(p.dir===info.last?'（上次用的）':''),p.dir);if(p.dir===info.last)o.selected=true;sel.add(o)});
   try{const s0=await pywebview.api.poll(-1);if(s0&&!s0.busy&&!s0.sections.length)pywebview.api.start('quick')}catch(e){}  // 一打开就自动做「快速体检」
+  teleLink();$('tele').onclick=async()=>{if(info.consent){await pywebview.api.settings(false,info.cid);info.consent=false;teleLink()}else await consent()};
+  $('fb').onclick=feedback;document.querySelector('.help').addEventListener('toggle',e=>{if(e.target.open)pywebview.api.click('help')});
+  if(info.consent===null||info.consent===undefined)await consent();
   loop();
 });
 </script></body></html>
