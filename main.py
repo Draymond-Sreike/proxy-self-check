@@ -4,7 +4,7 @@
 import hashlib, os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v4.0'
+VERSION = 'v4.1'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 BROWSER_SECONDS = 90       # 浏览器实测最长秒数；5 个网站都出现后再看 20 秒就提前结束
 NOWIN = 0x08000000         # 子进程不弹黑窗口
@@ -492,7 +492,7 @@ def browser_test(o, prof, pname, ls, tick):
 
 # ---------------- 深度检查 / 断网开关（管理员） ----------------
 KNOWN_CERTS = [(r'Array ?Networks', '学校/公司 VPN（Array Networks）'), (r'EagleCloud', '亿格云（公司办公网软件）'), (r'Ruijie', '锐捷（校园网/公司网认证软件）'), (r'XunYou', '迅游加速器'), (r'AddTrust', '老的正规根证书（已停用）'),
-    (r'NetEase|UURoot|UU', '网易 UU 加速器'), (r'Lenovo', '联想'), (r'Sangfor', '深信服 VPN'), (r'Alibaba|Alipay|AliPay', '阿里/支付宝'),
+    (r'NetEase|UURoot|\bUU\b', '网易 UU 加速器'), (r'Lenovo', '联想'), (r'Sangfor', '深信服 VPN'), (r'Alibaba|Alipay|AliPay', '阿里/支付宝'),
     (r'Tencent', '腾讯'), (r'Huorong', '火绒'), (r'Qihoo|360', '360'), (r'Kingsoft|WPS', '金山/WPS'), (r'China Financial|CFCA', '中国金融认证中心'),
     (r'Hewlett|HP Inc', '惠普'), (r'Dell', '戴尔'), (r'ASUSTeK|ASUS', '华硕'), (r'Huawei', '华为'), (r'Xiaomi', '小米'), (r'Thawte|Verisign|Symantec', '老的正规根证书')]
 KNOWN_DRIVERS = [(r'NVIDIA', 'NVIDIA 显卡'), (r'Advanced Micro|AMD', 'AMD'), (r'Intel', 'Intel'), (r'Realtek', 'Realtek 声卡/网卡'),
@@ -545,7 +545,7 @@ def deep_check(o):
     o.say(not alarm, '没发现已知木马特征', '；'.join(alarm)[:300])
     for l, d in known: o.info('认得的正常软件', d)
     iss = [l.split('颁发者:')[1].strip() for l in sec.get('1', []) if '颁发者:' in l]
-    okiss = r"Google Trust Services|W[ER]\d|Let's Encrypt|SSL\.com|DigiCert|Sectigo|GlobalSign|Cloudflare"
+    okiss = r"Google Trust Services|\bW[ER]\d\b|Let's Encrypt|SSL\.com|DigiCert|Sectigo|GlobalSign|Cloudflare"
     o.say((all(re.search(okiss, i) for i in iss)) if iss else None, 'HTTPS 证书是正规机构签的（没被中间人）', '；'.join(iss)[:200] or '没连上')
     # 根证书：同一张在「本机」「当前用户」各一份，按指纹去重；认得的正规软件显示成灰色「信息」
     certs = {}
@@ -663,7 +663,8 @@ def ban_scan(o, ban_text, extra):
     r = ban_check.run(run_elevated, ban_text, extra=extra, last_dir=lambda: LAST_ELEV[0])
     BAN_LAST[0] = r
     v = r.get('verdict')
-    o.say(True if v == 'none' else None if v == 'uncovered' else False, r.get('head', ''), '' if r.get('admin') else '没点「是」，Clash 服务日志没读到，结论可能不全')
+    hl = (r.get('head') or '').split('\n')
+    o.say(True if v == 'none' else None if v == 'uncovered' else False, hl[0], '\n'.join(x for x in hl[1:] + ['' if r.get('admin') else '没点「是」，Clash 服务日志没读到，结论可能不全'] if x))
     # 报告按【】分节，每节一个可折叠的块
     cur, buf = None, []
     def flush():
@@ -780,7 +781,11 @@ class Api:
         return [f'现在：[{TAGW[k]}] {a}' + (f'：{b}' if b else '') for k, a, b in q['lines'] if k in ('ok', 'bad', 'note') and str(a).startswith(want)]
     def ban_report(self):
         r = BAN_LAST[0]
-        return {'ok': bool(r), 'text': mask(r['report']) if r else ''}
+        if not r: return {'ok': False, 'text': ''}
+        kind = getattr(ban_check, 'KIND', {})
+        cnt = '；'.join(f'{k} 类{kind.get(k, "")} {n} 条' for k, n in (r.get('counts') or {}).items() if n)
+        brief = (r.get('head') or '') + ('\n\n找到的记录：' + cnt if cnt else '')
+        return {'ok': True, 'brief': mask(brief), 'text': mask(r['report']), 'size': len(r['report'])}
     def ban_send(self):
         r = BAN_LAST[0]
         if not r: return {'ok': False, 'msg': '还没做封号排查。'}
@@ -913,8 +918,9 @@ class Api:
         ns = f'有 {notes} 项黄色「注意」（比如网慢、IP 类型），不影响安全，可以看一眼。' if notes else ''
         if 'browser' not in self.res:
             if q.get('bhint'): return {'kind': 'ok', 'text': '可以用，但建议点一次「浏览器实测」', 'sub': f'{q["bhint"]}，用你的 Chrome 真的打开一次网页确认没漏（最长 90 秒）。' + sk}
-            if q.get('usable'): return {'kind': 'ok', 'text': '可以正常用：Google 和 Claude 都能打开，也没发现泄露', 'sub': ns + sk + '每天开机查这一项就够。'}
-            return {'kind': 'ok', 'text': '目前没发现会泄露的问题', 'sub': ns + sk + '建议再做一次「浏览器实测」。'}
+            first = '' if any(k in self.res for k in ('deep', 'guard')) else '第一次用的话，右边还有 3 项「首次配置检查」，建议都做一下；以后'
+            if q.get('usable'): return {'kind': 'ok', 'text': '可以正常用：Google 和 Claude 都能打开，也没发现泄露', 'sub': ns + sk + (first + '每天开机查左边这些就够。' if first else '每天开机查这一项就够。')}
+            return {'kind': 'ok', 'text': '目前没发现会泄露的问题', 'sub': ns + sk + ('第一次用的话，右边 3 项「首次配置检查」建议都做一下。' if first else '建议再做一次「浏览器实测」。')}
         left = [TITLE[k] for k in ('deep', 'guard') if not (self.res.get(k) or {}).get('done') or self.res[k].get('skipped')]
         if left: return {'kind': 'ok', 'text': '做过的几项都通过，可以正常用', 'sub': ns + sk + f'还有「{"、".join(left)}」没做，第一次用时建议也做一下。'}
         return {'kind': 'ok', 'text': '没发现会泄露的问题，可以正常用', 'sub': (ns + sk) or '四项都做过，全部通过。'}

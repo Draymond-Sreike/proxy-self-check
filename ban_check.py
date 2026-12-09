@@ -14,7 +14,7 @@ CLAUDE = r'claude|anthropic|statsig'
 GOOGLE = r'google|gstatic|googleapis|youtube|ytimg|googlevideo|ggpht|gvt1|gvt2'
 TARGET = re.compile(rf'({CLAUDE}|{GOOGLE})', re.I)
 IS_CLAUDE = re.compile(CLAUDE, re.I)
-CN_RULE = re.compile(r'(GeoSite|GeoIP|RuleSet|DomainSuffix|Domain|DomainKeyword|IPCIDR|SrcIPCIDR)\s*[(/][^)]*?\bcn\b|(GeoSite|GeoIP)[(/]\s*(cn|private|.*-cn)\b', re.I)
+CN_RULE = re.compile(r'(GeoSite|GeoIP|RuleSet|DomainSuffix|Domain|DomainKeyword|IPCIDR|SrcIPCIDR)\s*[(/][^)]*?(?<!!)\bcn\b|(GeoSite|GeoIP)[(/]\s*(cn|private|[^)!]*-cn)\b', re.I)
 
 KIND = {'A': '全局直连', 'B': '没命中规则走直连', 'C': '海外网站命中了国内规则走直连'}
 KIND_LONG = {
@@ -25,7 +25,7 @@ KIND_LONG = {
 # ---------------- 一行日志 → 记录 ----------------
 LINE = re.compile(r'(\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?\]\s*)?time="(?P<iso>[^"]+)".*?msg="(?P<msg>.*)"\s*$|'
                   r'^\[(?P<br>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})(?:\.\d+)?\]\s*(?P<msg2>.*)$')
-CONN = re.compile(r'\[(?P<proto>TCP|UDP)\]\s+(?:dial \w+ \((?P<dialrule>[^)]*)\)\s+)?(?P<src>\S+)\s+-->\s+(?P<host>[^\s:]+|\[[^\]]+\]):(?P<port>\d+)\s*(?P<rest>.*)')
+CONN = re.compile(r'\[(?P<proto>TCP|UDP)\]\s+(?:dial (?P<dialvia>.+?) \((?P<dialrule>[^)]*)\)\s+)?(?P<src>\S+)\s+-->\s+(?P<host>[^\s:]+|\[[^\]]+\]):(?P<port>\d+)\s*(?P<rest>.*)')
 
 def fix_mojibake(s):
     # 「ç¾Žå›½」这种：UTF-8 被当成 Windows-1252 读了。还原失败就原样返回
@@ -64,7 +64,9 @@ def parse_line(raw):
     rule = ''; via = ''
     mm = re.search(r"(doesn't match any rule|match\s+(?P<rule>.+?))\s+using\s+(?P<via>\S+.*?)\s*$", rest)
     if mm: rule, via = (mm.group('rule') or '没命中规则'), mm.group('via')
-    elif c.group('dialrule'): rule, via = c.group('dialrule').replace('match ', ''), 'DIRECT（连接失败）'
+    elif c.group('dialrule'):
+        rule, via = c.group('dialrule').replace('match ', ''), c.group('dialvia').strip()
+        via += '（直连失败）' if 'DIRECT' in via else '（走代理但连接失败）'
     via = fix_mojibake(via)
     target = bool(TARGET.search(host))
     nomatch = "doesn't match any rule" in rest
@@ -218,8 +220,12 @@ def analyze(recs, files=(), cfgs=(), ban_text='', tzinfo='', vpn=(), extra=()):
     tg = [r for r in recs if r.get('kind') and r['target']]
     inwin = (lambda r: r['t'] and ban[0] <= r['t'] <= ban[1]) if ban else (lambda r: True)
     ev = sorted([r for r in tg if r['kind'] in 'ABC' and inwin(r)], key=lambda r: r['t'] or dt.datetime.min.replace(tzinfo=BJ))
-    ev_all = [r for r in tg if r['kind'] in 'ABC']
+    ev_all = sorted([r for r in tg if r['kind'] in 'ABC'], key=lambda r: r['t'] or dt.datetime.min.replace(tzinfo=BJ))
+    # 顾客给的日期只当参考：所选时间段里没有，但别的时间有，就用别的时间的记录下结论，并写明「日期可能记错」
+    off = bool(ban and not ev and ev_all)
+    if off: ev = ev_all
     by = {k: [r for r in ev if r['kind'] == k] for k in 'ABC'}
+    mid = (ban[0] + (ban[1] - ban[0]) / 2) if ban else None
     # 日志覆盖
     cov = sorted([(f['start'], f['end'], f) for f in files if f['start'] and f['end']], key=lambda x: x[0])
     covered = None
@@ -227,16 +233,21 @@ def analyze(recs, files=(), cfgs=(), ban_text='', tzinfo='', vpn=(), extra=()):
         covered = any(s <= ban[1] and e >= ban[0] for s, e, _ in cov) or any(ban[0] <= r['t'] <= ban[1] for r in recs if r.get('t'))
     # 结论
     def pick(k):
-        L = by[k]; c = [r for r in L if r['claude']]
-        return (c or L)[0] if L else None
+        L = by[k]; c = [r for r in L if r['claude']]; L = c or L
+        if not L: return None
+        if mid: return min(L, key=lambda r: abs((r['t'] - mid).total_seconds()) if r['t'] else 9e18)   # 离所选日期最近的
+        return L[0]
     verdict, head = 'none', ''
     for k in 'ABC':
         r = pick(k)
         if r:
             strong = k == 'A' or r['claude']
             verdict = k
-            head = (f'{"最可能原因" if strong else "可能原因"}：{KIND[k]}——{KIND_LONG[k]}（证据：北京时间 {fmt(r["t"])}，{r["proto"]} {r["host"]}:{r["port"]}，日志原文：{r["raw"]}）')
-            if not strong: head += '。这条是 Google 的连接，不是 Claude 本身，证据偏弱'
+            who = 'Claude' if r['claude'] else 'Google'
+            n = sum(1 for x in by[k] if x['claude'] == r['claude'])
+            head = f'{"最可能原因" if strong else "可能原因"}：{KIND[k]}（北京时间 {r["t"].strftime("%m-%d %H:%M") if r["t"] else "?"} 有 {n} 条 {who} 直连）'
+            if not strong: head += '，是 Google 的连接、不是 Claude 本身，证据偏弱'
+            if off: head += f'\n你选的时间（{ban_text.strip()}）前后 48 小时内没有发现直连，这条不在你选的时间内，可能是封号日期记错了'
             break
     if verdict == 'none':
         if ban and covered is False:
@@ -246,8 +257,12 @@ def analyze(recs, files=(), cfgs=(), ban_text='', tzinfo='', vpn=(), extra=()):
         else:
             head = ('日志里没有发现 Claude / Google 被直连的记录。' + ('（这是封号那段时间的结论）' if ban else '') +
                     '可能是别的原因（出口 IP 被标记、账号本身风控、支付或注册信息等），这些日志里看不出来，缺证据，只能写「可能」。')
+    NOW = '这是从以前的日志里找到的记录，不代表现在还有问题；软件左边显示的是现在的状态。'
+    if verdict in 'ABC': head += '\n' + NOW
     out = ['结论：' + head, '']
-    out.append('查的时间段：' + (ban[2] + f'，北京时间 {fmt(ban[0])} ~ {fmt(ban[1])}' if ban else '没填封号日期，以下是日志覆盖期内全部可疑记录'))
+    out.append('查的时间段：' + (f'重点看了 {ban[2]}，北京时间 {fmt(ban[0])} ~ {fmt(ban[1])}；同时也查了全部日志（顾客给的日期只当参考）' +
+                                 ('。所选时间段里没有直连记录，下面列的是全部日志里的直连记录' if off else '')
+                                 if ban else '没填封号日期，查了全部日志，以下是日志覆盖期内全部可疑记录'))
     if any(r.get('local') for r in recs if r.get('kind')) or any(f.get('local') for f in files):
         out.append(f'注意：有的日志行没带时区，按这台电脑的时区（{tzinfo or "本机"}）换算成北京时间')
     else: out.append('时间都已按日志自带的时区换算成北京时间' + (f'（这台电脑的时区：{tzinfo}）' if tzinfo else ''))
@@ -261,8 +276,11 @@ def analyze(recs, files=(), cfgs=(), ban_text='', tzinfo='', vpn=(), extra=()):
         if outside: out.append(f'另外：查的时间段以外还有 {len(outside)} 条直连记录，见最后「其它时间的直连记录」')
     out.append('')
     out.append(f'【直连证据】A 全局直连 {len(by["A"])} 条，B 没命中规则走直连 {len(by["B"])} 条，C 海外网站命中国内规则 {len(by["C"])} 条')
+    for k in 'ABC':
+        if by[k]: out.append(f'  {k} 类是什么：{KIND_LONG[k]}')
     for r in ev[:200]:
         out.append(f'  {fmt(r["t"])}  {r["kind"]} {KIND[r["kind"]]}  {r["proto"]} {r["host"]}:{r["port"]}  规则：{r["rule"]}  走：{r["via"]}')
+        out.append(f'      日志原文：{r["raw"]}')
     # 正常走代理
     dd = sorted([r for r in tg if r['kind'] == 'D' and inwin(r) and r['t']], key=lambda r: r['t'])
     rj = [r for r in tg if r['kind'] == 'R' and inwin(r)]
@@ -318,7 +336,7 @@ def analyze(recs, files=(), cfgs=(), ban_text='', tzinfo='', vpn=(), extra=()):
     if ban:
         outside = sorted([r for r in ev_all if r not in ev], key=lambda r: r['t'] or dt.datetime.min.replace(tzinfo=BJ))
         if outside: out += ['', '【其它时间的直连记录】'] + [f'  {fmt(r["t"])} {r["kind"]} {r["host"]}:{r["port"]}  {r["raw"]}' for r in outside[:50]]
-    return {'verdict': verdict, 'head': head, 'counts': {k: len(v) for k, v in by.items()}, 'report': '\n'.join(out), 'events': ev}
+    return {'verdict': verdict, 'off_window': off, 'head': head, 'counts': {k: len(v) for k, v in by.items()}, 'report': '\n'.join(out), 'events': ev}
 
 def short(p):
     p = re.sub(r'\\users\\[0-9a-f]{20,}\\', r'\\users\\…\\', p)
