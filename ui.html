@@ -114,7 +114,7 @@ async function consent(){
   const ok=await form('帮我们把软件做得更好',`<p style="margin:0 0 12px;color:#444">同意的话，软件会把<b>你点了哪些按钮、检查结果是通过还是失败</b>发给帮你配置的人，方便他发现问题、改进软件。<br>不会发送密码。检查报告只有你点「直接发给帮你配置的人」时才会发。<br>以后可以在窗口下方随时关掉。</p>
 <label>你的顾客编号（帮你配置的人给的，没有可以不填）</label><input id="cid" maxlength="40" value="${esc(info.cid||'')}">`,'同意','不同意');
   const cid=($('cid')||{}).value||'';await pywebview.api.settings(ok,cid);info.consent=ok;info.cid=cid;teleLink();}
-function teleLink(){$('tele').textContent='发送使用情况：'+(info.consent?'开':'关');$('tele').className='link2'+(info.consent?'':' off')}
+function teleLink(){$('tele').textContent='编号 '+(info.cid||'')+' · 发送使用情况：'+(info.consent?'开':'关');$('tele').className='link2'+(info.consent?'':' off')}
 async function feedback(){pywebview.api.click('feedback');
   if(!await form('有疑问 / 提建议','<label>哪里看不懂、哪一步卡住了、想要什么功能，都可以写</label><textarea id="fbt" rows="5"></textarea>','发送'))return;
   const r=await pywebview.api.feedback($('fbt').value);await ask(r.ok?'已发送':'没发出去',r.ok?'谢谢！帮你配置的人会看到。':r.msg,'好的',false,'');}
@@ -167,9 +167,9 @@ window.addEventListener('load',async()=>{
   else if(!info.profiles.length)sel.innerHTML='<option value="">默认</option>';
   else info.profiles.forEach(p=>{const o=new Option(p.name+(p.dir===info.last?'（上次用的）':''),p.dir);if(p.dir===info.last)o.selected=true;sel.add(o)});
   try{const s0=await pywebview.api.poll(-1);if(s0&&!s0.busy&&!s0.sections.length)pywebview.api.start('quick')}catch(e){}  // 一打开就自动做「快速体检」
-  teleLink();$('tele').onclick=async()=>{if(info.consent){await pywebview.api.settings(false,info.cid);info.consent=false;teleLink()}else await consent()};
+  teleLink();$('tele').onclick=async()=>{info.consent=!info.consent;await pywebview.api.settings(info.consent,info.cid);teleLink()};
   $('fb').onclick=feedback;document.querySelector('.help').addEventListener('toggle',e=>{if(e.target.open)pywebview.api.click('help')});
-  if(info.consent===null||info.consent===undefined)await consent();
+
   loop();
 });
 </script></body></html>

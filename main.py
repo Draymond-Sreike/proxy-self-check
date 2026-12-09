@@ -4,7 +4,7 @@
 import os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v3.0'
+VERSION = 'v3.1'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 BROWSER_SECONDS = 90       # 浏览器实测最长秒数；5 个网站都出现后再看 20 秒就提前结束
 NOWIN = 0x08000000         # 子进程不弹黑窗口
@@ -565,7 +565,12 @@ def _wj(f, v):
 class Tele:
     def __init__(self):
         self.s = _rj(SET_F, {})
-        if not self.s.get('did'): self.s['did'] = secrets.token_hex(8); _wj(SET_F, self.s)
+        ch = False
+        if not self.s.get('did'): self.s['did'] = secrets.token_hex(8); ch = True
+        if not self.s.get('cid'):            # 自动编号，顾客不用填
+            self.s['cid'] = ''.join(secrets.choice('ABCDEFGHJKLMNPQRSTUVWXYZ23456789') for _ in range(6)); ch = True
+        if self.s.get('consent') is None: self.s['consent'] = True; ch = True   # 默认开，可在窗口下方关掉
+        if ch: _wj(SET_F, self.s)
         self.q = _rj(Q_F, [])[-2000:]
         self.lk = threading.Lock()
         threading.Thread(target=self.loop, daemon=True).start()
