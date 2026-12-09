@@ -62,10 +62,11 @@ pre{background:#f7f8fb;border-radius:10px;padding:12px;font:12px/1.5 Consolas,mo
 .dlg textarea,.dlg input{width:100%;font:inherit;padding:9px 12px;border:1px solid var(--line);border-radius:10px;margin:4px 0 14px;resize:vertical}
 .dlg label{font-size:14px;color:var(--sub)}.links{display:flex;gap:18px;align-items:center}
 .link2{color:var(--blue);cursor:pointer;font-size:14px}.link2.off{color:var(--sub)}
+.helpme{margin-left:auto;padding:9px 20px;font-size:15px}.qrbox{text-align:center}.qrbox img{width:220px;height:220px;display:block;margin:6px auto 10px}.qrbox .cid{font-size:30px;font-weight:700;letter-spacing:4px;margin:4px 0}
 @media(max-width:900px){.grid{grid-template-columns:repeat(3,1fr)}}
 </style></head>
 <body><div class="wrap">
-<header><div class="logo">✓</div><h1>代理自检</h1><span class="ver" id="ver"></span></header>
+<header><div class="logo">✓</div><h1>代理自检</h1><span class="ver" id="ver"></span><button class="btn pri helpme" id="helpme">请人帮我看</button></header>
 
 <div class="hero" id="hero"><div class="dot" id="dot">i</div><div><div class="t" id="ht">先点「快速体检」，大约 1 分钟。</div><div class="s" id="hs">全部只看不改。做完点「导出报告」，把桌面上的文件发给帮你配置的人。</div><div class="chips" id="chips"></div></div></div>
 
@@ -78,7 +79,7 @@ pre{background:#f7f8fb;border-radius:10px;padding:12px;font:12px/1.5 Consolas,mo
   <div class="act exp" data-k="export"><div class="ic">📄</div><div class="n">导出报告</div><div class="d">出问题时，把结果发给帮你配置的人<span class="w">存到桌面</span></div></div>
 </div>
 <details class="help"><summary>每一项具体查什么、为什么要做？（点开看）</summary>
-<div><b>快速体检</b>：真的去打开 Google 和 Claude，看 Claude 认为你在哪个国家；再查出口 IP、域名查询（DNS）、视频通话类流量（UDP）有没有漏到国内，断网开关有没有开。这些是「能不能用、会不会被封」最要紧的几条。</div>
+<div><b>快速体检</b>：真的去打开 Google 和 Claude，看 Claude 认为你在哪个国家；再查出口 IP、域名查询（DNS）、视频通话类流量（UDP）有没有漏到国内，断网开关有没有开。这些是「能不能用、会不会增加被封的风险」最要紧的几条。软件只能查出这些常见问题，不能保证账号一定不被封。</div>
 <div><b>浏览器实测</b>：快速体检是软件自己发的测试，不经过你的浏览器。Chrome 有自己的「安全 DNS」、插件也能改代理，这些会让浏览器绕开代理。这一项用你的 Chrome 真的打开 Google、Claude，看它每一条连接是不是都走了代理。</div>
 <div><b>深度检查</b>：有的电脑被装了木马或假证书，代理配得再对，网页也会被偷看或改掉，账号容易被风控。这一项查假证书、可疑驱动和已知木马的痕迹。只查不删，查出问题请导出报告。要点一次「是」，因为要用管理员权限才看得到。</div>
 <div><b>断网开关</b>：代理掉线时，电脑会自动断网，不会悄悄改用国内网络连海外网站。这一项确认它装好了、开着、重启后也会自己恢复。也要点一次「是」。</div>
@@ -101,7 +102,7 @@ pre{background:#f7f8fb;border-radius:10px;padding:12px;font:12px/1.5 Consolas,mo
 const TOKEN=location.hash.slice(1);
 const call=(m,...a)=>fetch('/api/'+m,{method:'POST',headers:{'X-Token':TOKEN,'Content-Type':'application/json'},body:JSON.stringify(a)}).then(r=>r.json());
 window.pywebview={api:new Proxy({},{get:(_,m)=>(...a)=>call(m,...a)})};
-const $=id=>document.getElementById(id); let ver=-1, info=null;
+const $=id=>document.getElementById(id); let ver=-1, info=null, lastBusy=null, doneKeys=[];
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function ask(title,text,okText='确定',warn=false,cancel='取消'){return new Promise(res=>{
   $('dh').textContent=title;$('dp').textContent=text;$('dy').textContent=okText;$('dn').textContent=cancel;$('dn').style.display=cancel?'':'none';
@@ -115,6 +116,16 @@ async function consent(){
 <label>你的顾客编号（帮你配置的人给的，没有可以不填）</label><input id="cid" maxlength="40" value="${esc(info.cid||'')}">`,'同意','不同意');
   const cid=($('cid')||{}).value||'';await pywebview.api.settings(ok,cid);info.consent=ok;info.cid=cid;teleLink();}
 function teleLink(){$('tele').textContent='编号 '+(info.cid||'')+' · 发送使用情况：'+(info.consent?'开':'关');$('tele').className='link2'+(info.consent?'':' off')}
+async function helpMe(){const a=pywebview.api;
+  if(lastBusy){await ask('请稍等','有一项检查还在做，做完再点「请人帮我看」。','好的',false,'');return}
+  const miss=['quick','browser','deep','guard'].filter(k=>!doneKeys.includes(k)).map(k=>({quick:'快速体检',browser:'浏览器实测',deep:'深度检查',guard:'断网开关'})[k]);
+  if(miss.length&&await ask('先做完会更好',`还没做：${miss.join('、')}。\n都做完再发，帮你的人能一次看全、更快找到问题。\n也可以现在就发。`,'先去做',false,'现在就发')){a.click('help_later');return}
+  const r=await a.help_me();
+  if(!r.ok){await ask('没发出去',r.msg,'好的',false,'');return}
+  $('fh').textContent='已发送，扫码加我们';
+  $('fc').innerHTML=`<div class="qrbox"><div style="color:var(--sub)">你的编号</div><div class="cid">${esc(r.cid)}</div><img src="/qr.png" alt="微信二维码"><div>用微信扫码加我们，把上面的编号发过来，<br>我们就能看到你的检查结果，帮你看问题。</div></div>`;
+  $('fy').textContent='好的';$('fn').style.display='none';$('mask2').classList.add('on');
+  $('fy').onclick=()=>{$('mask2').classList.remove('on');$('fn').style.display=''};}
 async function feedback(){pywebview.api.click('feedback');
   if(!await form('有疑问 / 提建议','<label>哪里看不懂、哪一步卡住了、想要什么功能，都可以写</label><textarea id="fbt" rows="5"></textarea>','发送'))return;
   const r=await pywebview.api.feedback($('fbt').value);await ask(r.ok?'已发送':'没发出去',r.ok?'谢谢！帮你配置的人会看到。':r.msg,'好的',false,'');}
@@ -138,6 +149,7 @@ async function act(k){
 }
 document.querySelectorAll('[data-k]').forEach(e=>e.onclick=()=>act(e.dataset.k));
 function render(s){
+  lastBusy=s.busy;doneKeys=s.sections.filter(x=>x.done&&!x.skipped).map(x=>x.key);
   $('acts').classList.toggle('dis',!!s.busy);
   $('status').classList.toggle('on',!!s.status);$('status').classList.toggle('idle',!s.busy);$('st').textContent=(s.busy?'':'✓ ')+s.status;
   const m=s.summary,h=$('hero');h.className='hero '+(m.kind==='idle'?'':m.kind);
@@ -168,7 +180,7 @@ window.addEventListener('load',async()=>{
   else info.profiles.forEach(p=>{const o=new Option(p.name+(p.dir===info.last?'（上次用的）':''),p.dir);if(p.dir===info.last)o.selected=true;sel.add(o)});
   try{const s0=await pywebview.api.poll(-1);if(s0&&!s0.busy&&!s0.sections.length)pywebview.api.start('quick')}catch(e){}  // 一打开就自动做「快速体检」
   teleLink();$('tele').onclick=async()=>{info.consent=!info.consent;await pywebview.api.settings(info.consent,info.cid);teleLink()};
-  $('fb').onclick=feedback;document.querySelector('.help').addEventListener('toggle',e=>{if(e.target.open)pywebview.api.click('help')});
+  $('fb').onclick=feedback;$('helpme').onclick=helpMe;document.querySelector('.help').addEventListener('toggle',e=>{if(e.target.open)pywebview.api.click('help')});
 
   loop();
 });

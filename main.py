@@ -4,7 +4,7 @@
 import hashlib, os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v3.2'
+VERSION = 'v3.3'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 BROWSER_SECONDS = 90       # 浏览器实测最长秒数；5 个网站都出现后再看 20 秒就提前结束
 NOWIN = 0x08000000         # 子进程不弹黑窗口
@@ -273,7 +273,9 @@ def segments(o, EXIT):
     elif bad('跳板'): v, ok = '只有跳板这段在断 → 跳板（VPS 或机场节点）有问题，告诉帮你配置的人。', None
     elif bad('出口'): v, ok = '跳板是好的，出口那段在断 → 住宅 IP 那边的问题，告诉帮你配置的人。', None
     elif bad('Claude'): v, ok = '线路都好，只有 Claude 连不上 → 可能是 Claude 自己的问题，等一会儿再试。', None
-    else: v, ok = '各段都正常。', True
+    else:
+        few = [k for k in ['Wi-Fi/网线'] + list(T) if 0 < sum(r.get(k) is None for r in rounds) < 3]
+        v, ok = '各段都正常。' + (f'（{"、".join(few)} 偶尔断 1、2 次，5 次里断 3 次以上才算有问题）' if few else ''), True
     o.say(ok, '分段结论', v + ('（只影响网速，不会泄露）' if ok is None else ''))
 
 # ---------------- 浏览器实测 ----------------
@@ -402,7 +404,9 @@ def browser_test(o, prof, pname, ls, tick):
     if seen and not bad: save_snap(prof)
     new = [h for h in chrome_windows() if h not in before]
     for h in new: ctypes.windll.user32.PostMessageW(ctypes.c_void_p(h), 0x0010, 0, 0)   # WM_CLOSE，和点右上角 × 一样
-    if new: o.info('测试打开的 Chrome 窗口', '已自动关掉')
+    if new:
+        time.sleep(3); now = chrome_windows(); left = [h for h in new if h in now]; kept = sum(1 for h in before if h in now)
+        o.info('测试打开的 Chrome 窗口', ('已自动关掉' if not left else f'还有 {len(left)} 个没关掉，可以手动关（不影响结果）') + (f'；原来开着的 {kept} 个 Chrome 窗口没动' if before else ''))
 
 # ---------------- 深度检查 / 断网开关（管理员） ----------------
 KNOWN_CERTS = [(r'Array ?Networks', '学校/公司 VPN（Array Networks）'), (r'EagleCloud', '亿格云（公司办公网软件）'), (r'Ruijie', '锐捷（校园网/公司网认证软件）'), (r'XunYou', '迅游加速器'), (r'AddTrust', '老的正规根证书（已停用）'),
@@ -632,6 +636,16 @@ class Api:
         TELE.track('click', 'send_report')
         try: TELE.post('/report', {'summary': self.summary().get('text', ''), 'body': self.report_text()}, 40); return {'ok': True}
         except Exception: return {'ok': False, 'msg': '网络不通，没发出去。可以点「导出报告」存到桌面，再用微信发给帮你配置的人。'}
+    def help_me(self):
+        # 「请人帮我看」：把所有结果一次发上去，帮忙的人按编号在后台查
+        TELE.track('click', 'help_me')
+        if not any(self.res.get(k, {}).get('done') for k in ORDER): return {'ok': False, 'msg': '还没有检查结果，先等「快速体检」做完。'}
+        missing = [TITLE[k] for k in ORDER if k != 'off' and not self.res.get(k, {}).get('done')]
+        try:
+            TELE.post('/report', {'summary': '【请人帮我看】' + self.summary().get('text', ''),
+                                  'body': self.report_text() + ('\n（还没做的：' + '、'.join(missing) + '）' if missing else '')}, 40)
+            return {'ok': True, 'cid': TELE.s.get('cid', '')}
+        except Exception: return {'ok': False, 'msg': '网络不通，没发出去。可以点「导出报告」存到桌面，再用微信发给我们。'}
     def start(self, key, prof=None):
         if self.busy: return self.busy == key   # 同一项已经在做（比如打开时自动开始的快速体检），当作已开始
         fn = {'quick': quick_check, 'deep': deep_check, 'guard': guard_status, 'off': guard_off}.get(key)
@@ -702,7 +716,8 @@ class Api:
             cant = [x for x in ('能打开 Google', '能打开 Claude') if x in fails]
             head = ('现在打不开 ' + ' 和 '.join(x[3:] for x in cant)) if cant else f'有 {len(fails)} 项失败'
             return {'kind': 'bad', 'text': f'{head}：{"、".join(fails[:5])}{"……" if len(fails) > 5 else ""}',
-                    'sub': '先别登录 Google / Claude。可以先重启一下 Clash Verge 再点「快速体检」；还不行就点「导出报告」，把桌面上的文件发给帮你配置的人。'}
+                    'sub': '先别登录 Google / Claude。可以先重启一下 Clash Verge 再点「快速体检」；还不行就点右上角「请人帮我看」。'}
+        if skip: return {'kind': 'idle', 'text': f'「{"、".join(skip)}」还没做完', 'sub': '多半是 Windows「是否允许更改」没点「是」。再点一次那张卡片，弹出时点「是」；没看到就点任务栏里闪烁的盾牌图标。'}
         notes = sum(1 for k in ORDER if k in self.res for kind, _, _ in self.res[k]['lines'] if kind == 'note')
         ns = f'有 {notes} 项黄色「注意」（比如网慢、IP 类型），不影响安全，可以看一眼。' if notes else ''
         if 'browser' not in self.res:
@@ -713,7 +728,10 @@ class Api:
     def report_text(self):
         sm = self.summary()
         L = [f'代理自检报告 {VERSION}  {time.strftime("%Y-%m-%d %H:%M:%S")}  电脑名 {os.environ.get("COMPUTERNAME", "")}',
-             '结论：' + sm['text'] + ('。' + sm['sub'] if sm.get('sub') else ''), '']
+             '结论：' + sm['text'] + ('。' + sm['sub'] if sm.get('sub') else '')]
+        ch = self.chips()
+        if ch: L.append('顶部标签：' + '  '.join({True: '✓', False: '✗', None: '?'}[c['ok']] + c['text'] for c in ch))
+        L.append('')
         for k in ORDER:
             r = self.res.get(k)
             if not r: continue
@@ -746,13 +764,16 @@ def serve(api):
             self.send_response(code); self.send_header('Content-Type', ctype); self.send_header('Cache-Control', 'no-store')
             self.end_headers(); self.wfile.write(body)
         def do_GET(self):
-            if self.path.split('?')[0] in ('/', '/index.html'):
+            pth = self.path.split('?')[0]
+            if pth in ('/', '/index.html'):
                 self.send(200, open(os.path.join(HERE, 'ui.html'), 'rb').read(), 'text/html; charset=utf-8')
+            elif pth == '/qr.png' and os.path.exists(os.path.join(HERE, 'qr.png')):
+                self.send(200, open(os.path.join(HERE, 'qr.png'), 'rb').read(), 'image/png')
             else: self.send(404, b'{}')
         def do_POST(self):
             if self.headers.get('X-Token') != TOKEN: return self.send(403, b'{}')
             m = self.path.strip('/').split('/')[-1]
-            if m not in ('info', 'start', 'poll', 'export', 'settings', 'click', 'feedback', 'send_report'): return self.send(404, b'{}')
+            if m not in ('info', 'start', 'poll', 'export', 'settings', 'click', 'feedback', 'send_report', 'help_me'): return self.send(404, b'{}')
             n = int(self.headers.get('Content-Length') or 0)
             args = json.loads(self.rfile.read(n) or b'[]') if n else []
             LAST_SEEN[0] = time.time()
