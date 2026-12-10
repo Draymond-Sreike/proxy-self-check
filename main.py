@@ -4,7 +4,7 @@
 import hashlib, os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v4.3'
+VERSION = 'v4.3.1'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 BROWSER_SECONDS = 90       # 浏览器实测最长秒数；5 个网站都出现后再看 20 秒就提前结束
 NOWIN = 0x08000000         # 子进程不弹黑窗口
@@ -79,8 +79,14 @@ def run_elevated(ps1, args='', extra_after='', timeout=300):
                                             f'-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{wrap}"', None, 0)
     if r <= 32: return None, None
     if TICK[0]: TICK[0]('已经点了「是」，正在检查，请稍等……')
-    end = time.time() + timeout
-    while time.time() < end and not os.path.exists(done): time.sleep(1)
+    t0 = time.time(); end = t0 + timeout; ban = os.path.join(d, 'ban.txt')
+    while time.time() < end and not os.path.exists(done):
+        time.sleep(1)
+        if not TICK[0] or int(time.time() - t0) % 2: continue
+        sec = int(time.time() - t0); el = f'{sec // 60} 分 {sec % 60} 秒' if sec >= 60 else f'{sec} 秒'
+        try: nf = sum(1 for l in open(ban, encoding='utf-8-sig', errors='replace') if l.startswith('F|')) if os.path.exists(ban) else 0
+        except Exception: nf = 0
+        TICK[0](f'已经点了「是」，正在检查：' + (f'已读 {nf} 个日志文件，' if nf else '') + f'已用 {el}' + ('（封号排查一般要 2~3 分钟）' if 'ban.txt' in extra_after else '') + '，请稍等……')
     time.sleep(0.5)
     txt = open(out, encoding='utf-8-sig', errors='replace').read() if os.path.exists(out) else ''
     code = open(done).read().strip() if os.path.exists(done) else '超时'
@@ -505,7 +511,9 @@ def other_browsers(o):
         vpn = builtin_vpn(ls, pref)
         ext = proxy_exts(pdir)
         if doh == 'secure': o.say(False, f'{name} 开了「安全 DNS」', '会绕开 Clash 的 DNS，请在这个浏览器的设置里关掉')
-        if vpn: o.say(None, f'{name} 可能开着自带的 VPN / 代理', '、'.join(vpn[:3]) + '。自带 VPN 会绕开 Clash，用它打开 Claude/Google 前请关掉（Edge 叫「安全网络」，Opera 叫「VPN」）')
+        vg = [v for v in vpn if 'global' in v.lower()]
+        if vg: o.say(False, f'{name} 自带 VPN 开着', f'用 {name} 上 Claude/Google 会绕开 Clash 换出口，请关掉（Edge 叫「安全网络」，Opera 叫「VPN」），或只用 Chrome。（' + '、'.join(vg[:2]) + '）')
+        elif vpn: o.say(None, f'{name} 可能开着自带的 VPN / 代理', '、'.join(vpn[:3]) + '。自带 VPN 会绕开 Clash，用它打开 Claude/Google 前请关掉（Edge 叫「安全网络」，Opera 叫「VPN」）')
         if ext: o.say(None, f'{name} 有能改代理的插件', '、'.join(ext) + '（如果是 SwitchyOmega/VPN 插件，请关掉）')
         if doh != 'secure' and not vpn and not ext: o.say(True, f'{name} 没发现自带 VPN、安全 DNS、代理插件', '')
     if not found: o.info('除了 Chrome，没找到别的常见浏览器', '')
@@ -920,17 +928,19 @@ def ip_me(o, quick):
     ip_links(o, [r])
     o.head('说明'); o.info(r.get('note') or '合格只代表能用，不代表马上能用，还要做配置检查。', '')
 
-def ip_query(o, text):
-    import re as _re
+def parse_ips(text):
     import ipaddress
-    words, ips, badw = [x for x in _re.split(r'[\s,，;；、]+', text or '') if x], [], []
+    words, ips, badw = [x for x in re.split(r'[\s,，;；、]+', text or '') if x], [], []
     for x in words:
         try:
             a = ipaddress.ip_address(x)
             if a.is_private or a.is_loopback or a.is_reserved or a.is_multicast or a.is_unspecified: badw.append(x + '（内网/保留地址）')
             elif str(a) not in ips: ips.append(str(a))
         except ValueError: badw.append(x)
-    ips = ips[:10]
+    return ips[:10], badw
+
+def ip_query(o, text):
+    ips, badw = parse_ips(text)
     o.head('结论')
     if not ip_check: o.say(False, '查 IP 模块没找到', '软件不完整，重新下载一次'); return
     if badw: o.say(None, '这些不是能查的 IP，跳过了', '、'.join(badw[:10]) + '。IP 的样子像 63.88.221.28')
@@ -1060,14 +1070,22 @@ class Api:
         TELE.track('click', 'send_report')
         try: TELE.post('/report', {'summary': self.summary().get('text', ''), 'body': self.report_text()}, 40); return {'ok': True}
         except Exception: return {'ok': False, 'msg': '网络不通，没发出去。可以点「导出报告」存到桌面，再用微信发给帮你配置的人。'}
-    def help_me(self):
-        # 「请人帮我看」：把所有结果一次发上去，帮忙的人按编号在后台查
-        TELE.track('click', 'help_me')
-        if not any(self.res.get(k, {}).get('done') for k in ORDER): return {'ok': False, 'msg': '还没有检查结果，先等「快速体检」做完。'}
+    def help_body(self):
         missing = [TITLE[k] for k in ORDER if k != 'off' and not self.res.get(k, {}).get('done')]
+        return self.report_text() + ('\n（还没做的：' + '、'.join(missing) + '）' if missing else '')
+    def help_preview(self):
+        # 发之前先给顾客看：摘要 + 可展开的完整内容（和真正发出去的一模一样）
+        if not any(self.res.get(k, {}).get('done') for k in ORDER) and not IP_LAST: return {'ok': False, 'msg': '还没有检查结果，先等「快速体检」做完。'}
+        body = self.help_body(); sm = self.summary()
+        done = [TITLE[k] for k in ORDER + ['ipme', 'ipq'] if (self.res.get(k) or {}).get('done')]
+        brief = '结论：' + sm.get('text', '') + '\n包含：' + ('、'.join(done) or '无')
+        return {'ok': True, 'brief': brief, 'text': body, 'size': len(body)}
+    def help_me(self):
+        # 「请人帮我看」：顾客在预览里点了「发送」才发；帮忙的人按编号在后台查
+        TELE.track('click', 'help_me')
+        if not any(self.res.get(k, {}).get('done') for k in ORDER) and not IP_LAST: return {'ok': False, 'msg': '还没有检查结果，先等「快速体检」做完。'}
         try:
-            TELE.post('/report', {'summary': '【请人帮我看】' + self.summary().get('text', ''),
-                                  'body': self.report_text() + ('\n（还没做的：' + '、'.join(missing) + '）' if missing else '') + self.ip_text()}, 40)
+            TELE.post('/report', {'summary': '【请人帮我看】' + self.summary().get('text', ''), 'body': self.help_body()}, 40)
             return {'ok': True, 'cid': TELE.s.get('cid', '')}
         except Exception: return {'ok': False, 'msg': '网络不通，没发出去。可以点「导出报告」存到桌面，再用微信发给我们。'}
     def ip_text(self):
@@ -1078,6 +1096,9 @@ class Api:
                 try: out.append('\n\n【查IP】' + TITLE[k] + '\n' + mask(ip_check.to_text(r)))
                 except Exception: pass
         return ''.join(out)
+    def ip_parse(self, text):
+        ips, badw = parse_ips(str(text or '')[:400])
+        return {'ips': ips, 'bad': badw[:10]}
     def open_url(self, url):
         ok = any(url in ip_urls(r) for rs in IP_LAST.values() for r in rs)
         if ok and str(url).startswith(('https://', 'http://')): os.startfile(url)
@@ -1267,10 +1288,10 @@ class Api:
                 elif kind == 'raw': L.append(str(a).rstrip())
                 else: L.append(f'[{TAGW[kind]}] {a}' + (f'：{b}' if b else ''))
             L.append('')
-        return mask('\n'.join(L))
+        return mask('\n'.join(L) + self.ip_text())
     def export(self):
         TELE.track('start', 'export')
-        if not self.res: return {'ok': False, 'msg': '还没有结果，先做「快速体检」。'}
+        if not self.res and not IP_LAST: return {'ok': False, 'msg': '还没有结果，先做「快速体检」。'}
         fn = os.path.join(desktop(), '代理自检报告_' + time.strftime('%m%d_%H%M') + '.txt')
         try:
             open(fn, 'w', encoding='utf-8-sig').write(self.report_text())
@@ -1299,7 +1320,7 @@ def serve(api):
         def do_POST(self):
             if self.headers.get('X-Token') != TOKEN: return self.send(403, b'{}')
             m = self.path.strip('/').split('/')[-1]
-            if m not in ('info', 'start', 'poll', 'export', 'settings', 'click', 'feedback', 'send_report', 'help_me', 'ban_report', 'ban_send', 'open_url'): return self.send(404, b'{}')
+            if m not in ('info', 'start', 'poll', 'export', 'settings', 'click', 'feedback', 'send_report', 'help_me', 'help_preview', 'ban_report', 'ban_send', 'open_url', 'ip_parse'): return self.send(404, b'{}')
             n = int(self.headers.get('Content-Length') or 0)
             args = json.loads(self.rfile.read(n) or b'[]') if n else []
             LAST_SEEN[0] = time.time()

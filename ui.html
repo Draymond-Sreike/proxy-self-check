@@ -33,7 +33,7 @@ button{font:inherit}
 .rx{background:#fafbfd;border-top:1px solid #f0f2f6;padding:2px 0 6px}.rx .it{padding-left:51px}
 .row.act .n{font-weight:500}.row.act.pri .n{color:var(--blue);font-weight:700}
 .small{display:flex;align-items:center;gap:10px;margin:10px 4px 0;font-size:12.5px;color:#4a5263}
-.ev{margin:-4px 0 4px 40px;font-size:12px;color:var(--sub);line-height:1.5;word-break:break-all}.ev .evl{font-weight:400;font-size:12px}.small a{color:var(--blue);cursor:pointer}.lk{color:var(--blue);cursor:pointer;font-weight:600}.small a.off{color:var(--sub)}.small .sp{flex:1}.small a.red{color:#b3b9c6}.small a.red:hover{color:var(--bad)}
+.ev{margin:0 0 8px 58px;font-size:12px;color:var(--sub);line-height:1.65;word-break:break-all;white-space:pre-line}.ev b{font-weight:600;color:#59606e}.ev .evl{font-weight:400;font-size:12px}.small a{color:var(--blue);cursor:pointer}.lk{color:var(--blue);cursor:pointer;font-weight:600}.small a.off{color:var(--sub)}.small .sp{flex:1}.small a.red{color:#b3b9c6}.small a.red:hover{color:var(--bad)}
 
 /* 状态卡 */
 .top{position:relative;color:#fff;padding:14px 16px 12px;border-radius:16px;background:linear-gradient(135deg,#3a6df0,#5b4ff0);transition:background .5s;flex:none;box-shadow:0 8px 22px #3a5df022}
@@ -236,6 +236,7 @@ async function start(k){
   if(k==='ipq'){
     if(!await form('输入 IP 查',`<label>要查的 IP（可以填几个，用逗号或换行隔开）</label><textarea id="ipt" rows="3" placeholder="例如 63.88.221.28"></textarea><p class="bhint">每个约 5 秒，只查不改。</p>`,'开始查'))return;
     const t=$('ipt').value.trim();if(!t){await ask('没填 IP','先填一个 IP 再查。','好的',false,'');return}
+    const pp=await api.ip_parse(t);if(!pp.ips.length){await ask('没有能查的 IP',(pp.bad.length?'这些不是能查的 IP：'+pp.bad.join('、')+'\n':'')+'IP 的样子像 63.88.221.28（内网地址如 192.168.x.x 查不了）。','好的',false,'');return}
     api.start('ipq',t);return}
   if(k==='deep'&&!await ask('深度检查','查电脑有没有被装假证书、可疑驱动（约 1～3 分钟），只看不改。\n\n接下来 Windows 会弹窗问「是否允许更改」，请点「是」。','开始'))return;
   if(k==='guard'&&!await ask('断网开关','查看断网开关有没有在工作，只看不改。\n\nWindows 会弹窗问「是否允许更改」，请点「是」。','开始'))return;
@@ -260,6 +261,9 @@ async function helpMe(){
   if(S&&(S.busy||S.busy2)){await ask('请稍等','有一项检查还在做，做完再点「请人帮我看」。','好的',false,'');return}
   const miss=KEYS.filter(k=>!done(k)).map(k=>NAME[k]);
   if(miss.length&&await ask('先做完会更好',`还没做：${miss.join('、')}。\n都做完再发，帮你的人能一次看全、更快找到问题。\n也可以现在就发。`,'先去做',false,'现在就发')){api.click('help_later');return}
+  const p=await api.help_preview();
+  if(!p.ok){await ask('还不能发',p.msg,'好的',false,'');return}
+  if(!await form('要发给我们的内容（请先看一眼）',`<div class="brief">${esc(p.brief||'')}</div><details class="full"><summary>完整内容（约 ${Math.max(1,Math.round((p.size||p.text.length)/1000))} 千字，点开看）</summary><pre style="max-height:220px;margin:8px 0 0">${esc(p.text)}</pre></details><p style="margin:10px 0 12px;color:#444">账号密码、订阅链接已经去掉。确认没问题再点「发送」。</p>`,'发送','不用了')){api.click('help_cancel');return}
   const r=await api.help_me();
   if(!r.ok){await ask('没发出去',r.msg,'好的',false,'');return}
   await form('已发送，扫码加我们',`<div class="qrbox"><div style="color:var(--sub)">你的编号</div><div class="cid">${esc(r.cid)}</div><img src="/qr.png" alt="微信二维码"><div>用微信扫码加我们，把上面的编号发过来，<br>我们就能看到你的检查结果，帮你看问题。</div></div>`,'好的','');}
@@ -330,7 +334,7 @@ function renderDetail(){
       h+=`<details class="grp" ${gk==='bad'||gk==='note'||((k==='ban'||k.startsWith('ip'))&&gr===groups[0])||(k.startsWith('ip')&&(gr.name==='说明'||gr.name==='还可以在浏览器里看'||gr.name.startsWith('查了哪些网站')))||(!x.done&&gr===groups[groups.length-1])?'open':''}><summary><span class="gi ${gk}">${{ok:'✓',bad:'✗',note:'!',info:'i'}[gk]}</span>${esc(gr.name)}<span class="c">${cnt}</span></summary>`;
       for(const [kind,a,b] of gr.items){
         if(kind==='raw')h+=`<pre>${esc(a)}</pre>`;
-        else if(kind==='ev')h+=`<div class="ev">${esc(a)}${b?` <a class="lk evl" data-u="${esc(b)}">查看 ›</a>`:''}</div>`;
+        else if(kind==='ev'){const i=a.indexOf('　'),site=i<0?'':a.slice(0,i),txt=(i<0?a:a.slice(i+1)).split(/；/).join('\n');h+=`<div class="ev">${site?`<b>${esc(site)}</b>${b?` <a class="lk evl" data-u="${esc(b)}">查看 ›</a>`:''}\n`:''}${esc(txt)}${!site&&b?` <a class="lk evl" data-u="${esc(b)}">查看 ›</a>`:''}</div>`;}
         else if(kind==='link')h+=`<div class="it"><span class="dot"></span><div><a class="lk" data-u="${esc(b)}">在浏览器打开 ${esc(a)} ›</a></div></div>`;
         else h+=`<div class="it"><span class="dot ${kind}"></span><div><div class="nm ${kind==='bad'?'bad':''}" ${k==='ban'&&gr===groups[0]?'style="font-size:15px"':''}>${esc(a)}</div>${b?`<div class="dt">${esc(b)}</div>`:''}</div></div>`;
       }

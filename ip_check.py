@@ -131,18 +131,27 @@ _BROWSERS = [r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',
 
 def _render(url, proxy, budget_ms=12000, timeout=45):
     """用本机 Edge/Chrome 无界面打开网页，等它的 JS 跑完再取页面（IPPure 这类站只能这样查）。"""
-    exe = next((b for b in _BROWSERS if os.path.exists(b)), None)
-    if not exe:
+    exes = [b for b in _BROWSERS if os.path.exists(b)]
+    if not exes:
         raise RuntimeError('本机没有 Edge/Chrome')
-    args = [exe, '--headless', '--disable-gpu', '--no-first-run', '--disable-extensions',
-            '--user-data-dir=' + os.path.join(tempfile.gettempdir(), 'ipcheck_render'),
-            f'--virtual-time-budget={budget_ms}', '--dump-dom', url]
-    if proxy == '':
-        args.insert(1, '--no-proxy-server')
-    elif proxy:
-        args.insert(1, '--proxy-server=' + proxy)
-    out = subprocess.run(args, capture_output=True, timeout=timeout,
-                         creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout
+    out = b''
+    for n, exe in enumerate(exes):          # Edge 有时直接返回空，就换下一个浏览器
+        args = [exe, '--headless', '--disable-gpu', '--no-first-run', '--disable-extensions',
+                '--user-data-dir=' + os.path.join(tempfile.gettempdir(), f'ipcheck_render{n}'),
+                f'--virtual-time-budget={budget_ms}', '--dump-dom', url]
+        if proxy == '':
+            args.insert(1, '--no-proxy-server')
+        elif proxy:
+            args.insert(1, '--proxy-server=' + proxy)
+        try:
+            out = subprocess.run(args, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL,
+                                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout
+        except subprocess.TimeoutExpired:
+            continue
+        if len(out) > 1000:
+            break
+    if len(out) <= 1000:
+        raise RuntimeError('无界面浏览器没取到页面')
     return out.decode('utf-8', 'replace')
 
 
@@ -205,7 +214,7 @@ def _checked_list(ip, src):
     for k, v in src.items():
         d = v['data'] if v['ok'] else None
         if not d:
-            res = '没查到'
+            res = '这次没自动查到，请在浏览器里看（下方链接）' if k == 'ippure' else '没查到'
         elif k == 'scamalytics':
             res = f"欺诈分 {d.get('score')}"
         elif k == 'iping':
@@ -271,10 +280,14 @@ def _conclusion_evidence(ip, src):
         v = src[k]
         dd = v['data'] if v['ok'] and v['data'] else None
         if not dd:
-            t = '没查到，这一项没参与判断'
+            t = ('这次没自动查到，没参与判断；请在浏览器里看（下方链接）' if k == 'ippure'
+                 else '没查到，这一项没参与判断')
         elif k == 'ip-api': t = f"是否机房 hosting={dd.get('hosting')}；是否代理 proxy={dd.get('proxy')}"
         elif k == 'ipinfo': t = f"org={dd.get('org', '?')}（本站只用来核对运营商、时区、国家）"
-        elif k == 'scamalytics': t = f"标记={dd.get('flagged') or '无'}（没有标成机房/代理）"
+        elif k == 'scamalytics':
+            fl = dd.get('flagged') or []
+            t = (f"标记={'、'.join(fl)}（标成了机房/代理，判不合格）" if fl
+                 else '标记=无（没有标成机房/代理）')
         elif k == 'iping': t = f"类型={dd.get('ip_type')}；用途={dd.get('usage')}；代理={dd.get('is_proxy')}"
         elif k == 'ippure': t = f"IP来源={dd.get('source')}；IP属性={dd.get('type')}；系数={dd.get('score')}"
         elif k == 'ip2location': t = f"用途={dd.get('usage_type')}；匿名代理={dd.get('anonymous_proxy')}；代理类型={dd.get('proxy_type')}"
@@ -382,7 +395,9 @@ def judge(ip, src):
     return {'ip': ip, 'verdict': verdict, 'head': head, 'fails': fails, 'warns': warns,
             'goods': goods, 'infos': infos, 'sources': src,
             'checked': checked, 'head_evidence': _conclusion_evidence(ip, src), 'sources_failed': [k for k, v in src.items() if not v['ok']],
-            'manual_links': [{'name': 'IPinfo.CV', 'url': 'https://ipinfo.cv/'}],
+            'manual_links': ([{'name': 'IPPure', 'url': 'https://ippure.com/?ip=' + ip}]
+                             if 'ippure' in src and not src['ippure']['ok'] else [])
+                            + [{'name': 'IPinfo.CV', 'url': 'https://ipinfo.cv/'}],
             'sample': SAMPLE, 'note': NOTE}
 
 
@@ -432,17 +447,15 @@ def check_my_exit(proxy=None):
     r['tz'] = {'system_offset': _fmt_off(sysoff), 'ip_offset': _fmt_off(ipoff) if ipoff is not None else '',
                'ip_timezone': (r['sources']['ip-api']['data'] or {}).get('timezone', '')}
     if ipoff is not None:
-        if int(ipoff) == int(sysoff):
-            _put_after(r['goods'], 'tz_agree', {'code': 'sys_tz_ok', 'msg': f"电脑系统时区（{_fmt_off(sysoff)}）和 IP 所在时区一致"})
-        else:
-            _put_after(r['warns'], 'tz_disagree', {'code': 'sys_tz_mismatch',
-                               'msg': f"电脑系统时区是 {_fmt_off(sysoff)}，IP 在 {r['tz']['ip_timezone']}（{_fmt_off(ipoff)}），"
-                                      f"网站能看出来；建议把系统时区改成 {r['tz']['ip_timezone']}"})
-    for lst in (r['goods'], r['warns']):
-        for it in lst:
-            if it['code'] in ('sys_tz_ok', 'sys_tz_mismatch'):
-                it['evidence'] = [{'site': '本机 + ip-api.com', 'text': f"电脑当前 UTC 偏移={_fmt_off(sysoff)}；IP 的偏移={_fmt_off(ipoff) if ipoff is not None else '?'}（{r['tz']['ip_timezone']}）",
-                                   'url': 'http://ip-api.com/json/'}]
+        ok = int(ipoff) == int(sysoff)
+        sys_item = {'code': 'sys_tz_ok' if ok else 'sys_tz_mismatch',
+                    'msg': (f"电脑系统时区（{_fmt_off(sysoff)}）和 IP 所在时区一致" if ok else
+                            f"电脑系统时区是 {_fmt_off(sysoff)}，IP 在 {r['tz']['ip_timezone']}（{_fmt_off(ipoff)}），"
+                            f"网站能看出来；建议把系统时区改成 {r['tz']['ip_timezone']}"),
+                    'evidence': [{'site': '本机 + ip-api.com',
+                                  'text': f"电脑当前 UTC 偏移={_fmt_off(sysoff)}；IP 的偏移={_fmt_off(ipoff)}（{r['tz']['ip_timezone']}）",
+                                  'url': 'http://ip-api.com/json/'}]}
+        _place_tz_pair(r, sys_item, 'goods' if ok else 'warns')
     if r['verdict'] == 'PASS':
         n = len(r['warns'])
         r['head'] = '合格：没有网站判成机房或代理，是原生 IP' + (f'（有 {n} 条提醒）' if n else '')
@@ -450,13 +463,25 @@ def check_my_exit(proxy=None):
     return r
 
 
-def _put_after(lst, code, item):
-    """把 item 插到 code 那一条后面（没有就放最前面），方便界面挨着显示。"""
-    for i, x in enumerate(lst):
-        if x.get('code') == code:
-            lst.insert(i + 1, item)
-            return
-    lst.insert(0, item)
+def _place_tz_pair(r, sys_item, sys_list):
+    """两条时区紧挨着：「两个 IP 数据库」那条在前，「电脑系统时区」紧跟在后。
+    两条状态不同时，一起放进更严重的「提醒」里，免得被拆到两个分组。"""
+    db_item, db_list = None, None
+    for name in ('goods', 'warns'):
+        for i, x in enumerate(r[name]):
+            if x.get('code') in ('tz_agree', 'tz_disagree'):
+                db_item, db_list = r[name].pop(i), name
+                break
+        if db_item:
+            break
+    target = 'warns' if 'warns' in (sys_list, db_list) else 'goods'
+    if db_item and db_list == target:
+        r[target].insert(i, db_item)
+        r[target].insert(i + 1, sys_item)
+    else:
+        if db_item:
+            r[target].append(db_item)
+        r[target].append(sys_item)
 
 
 def to_text(r):
