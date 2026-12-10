@@ -245,7 +245,7 @@ async function start(k){
 function open(k){view=k;api.click('detail_'+k);$('detail').style.display='block';$('detail').scrollTop=0;renderDetail()}
 function home(){view=null;$('detail').style.display='none'}
 const DAILY=[['web','🌐','能打开 Google / Claude'],['ip','📍','出口 IP'],['dns','🧭','DNS 有没有漏'],['udp','📡','UDP 有没有漏'],['v6','v6','IPv6'],['tz','🕒','电脑时区'],
- ['clash','⚙️','Clash 规则和模式'],['guard','🔒','断网开关'],['chrome','🧩','浏览器和定位'],['other','🔌','别的代理 / 网速']];
+ ['clash','⚙️','代理软件和规则'],['guard','🔒','断网开关'],['chrome','🧩','浏览器和定位'],['other','🔌','别的代理 / Claude 软件']];
 const DBG={ip:'#e8f7ef',dns:'#fff4e0',udp:'#e9f6fb',clash:'#eef1f6',guard:'#fff1e0',chrome:'#fdeceb',other:'#f0ecff'};
 const openRows=new Set();
 function renderDaily(){
