@@ -4,7 +4,7 @@
 import hashlib, os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v4.2'
+VERSION = 'v4.3'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 BROWSER_SECONDS = 90       # 浏览器实测最长秒数；5 个网站都出现后再看 20 秒就提前结束
 NOWIN = 0x08000000         # 子进程不弹黑窗口
@@ -233,6 +233,7 @@ def quick_check(o):
     v6 = curl('https://api64.ipify.org')
     o.say(':' not in v6, '没有暴露本地 IPv6', v6 or '（无返回）')
     if exit_ip: ip_type(o, exit_ip)
+    if exit_ip: tz_check(o, exit_ip)
 
     o.head('能不能打开 Google 和 Claude')
     gc = run(['curl.exe', '-s', '--noproxy', '*', '-o', 'NUL', '-w', '%{http_code}', '--max-time', '15', 'https://www.google.com/generate_204'], 25)
@@ -266,6 +267,9 @@ def quick_check(o):
     else: o.say(True, 'UDP 去 Google/Claude 没有走直连', '都被拒绝规则拦下了')
 
     chrome_daily(o)
+    other_browsers(o)
+    location_check(o)
+    rules_update(o)
 
     o.head('断网开关（简单看）')
     v = ps("(Get-NetFirewallProfile | Select -Expand DefaultOutboundAction) -join ','", 20)
@@ -274,6 +278,21 @@ def quick_check(o):
     other_proxies(o, cfg)
     segments(o, EXIT)
     return cfg
+
+def tz_check(o, ip):
+    # 电脑时区 和 出口 IP 所在时区比一下（用当前 UTC 偏移比，避开 Windows 时区名）
+    name = '电脑时区和出口 IP 一致'
+    try:
+        d = json.loads(curl(f'http://ip-api.com/json/{ip}?fields=status,timezone,offset'))
+        ipoff, iptz = d.get('offset'), d.get('timezone') or ''
+        if d.get('status') != 'success' or ipoff is None: raise ValueError
+    except Exception:
+        o.say(None, name, '查不到出口 IP 的时区，等一下再体检一次'); return
+    lt = time.localtime()
+    sysoff = lt.tm_gmtoff if lt.tm_gmtoff is not None else -(time.altzone if lt.tm_isdst else time.timezone)
+    f = lambda sec: f"UTC{'+' if sec >= 0 else '-'}{abs(int(sec)) // 3600}" + (f":{abs(int(sec)) // 60 % 60:02d}" if abs(int(sec)) // 60 % 60 else '')
+    if int(sysoff) == int(ipoff): o.say(True, name, f'电脑 {f(sysoff)}，IP 在 {iptz}（{f(ipoff)}）')
+    else: o.say(None, name, f'不一致：电脑是 {f(sysoff)}，IP 在 {iptz}（{f(ipoff)}）。建议把电脑时区改成 {iptz} 对应的时区（Windows 设置 → 时间和语言 → 日期和时间）')
 
 def ip_type(o, ip):
     txt = run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script('check-ip.ps1'), ip], 60)
@@ -405,6 +424,159 @@ def save_snap(prof):
     d = load_snap(); d[prof or 'Default'] = chrome_snapshot(prof)
     try: os.makedirs(os.path.dirname(SNAP), exist_ok=True); json.dump(d, open(SNAP, 'w', encoding='utf-8'))
     except Exception: pass
+
+# ---------------- 其它浏览器 / 定位 / 规则更新（12-10 加） ----------------
+# 用 Chromium 内核的浏览器：名字、用户数据目录、是否「目录里直接就是一个用户」（Opera 是）
+BROWSERS = [
+    ('Edge', r'%LOCALAPPDATA%\Microsoft\Edge\User Data', False),
+    ('Brave', r'%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data', False),
+    ('Vivaldi', r'%LOCALAPPDATA%\Vivaldi\User Data', False),
+    ('Opera', r'%APPDATA%\Opera Software\Opera Stable', True),
+    ('Opera GX', r'%APPDATA%\Opera Software\Opera GX Stable', True),
+    ('360 浏览器', r'%APPDATA%\360se6\User Data', False),
+    ('360 极速浏览器', r'%LOCALAPPDATA%\360Chrome\Chrome\User Data', False),
+    ('QQ 浏览器', r'%LOCALAPPDATA%\Tencent\QQBrowser\User Data', False),
+    ('搜狗浏览器', r'%APPDATA%\SogouExplorer\Webkit', False),
+]
+
+def browser_prefs(ud, single):
+    # 返回 (Local State, 最近用的那个用户的 Preferences, 用户目录)；读不到的给空字典
+    rd = lambda f: json.load(open(f, encoding='utf-8')) if os.path.exists(f) else {}
+    try: ls = rd(os.path.join(ud, 'Local State'))
+    except Exception: ls = {}
+    pdir = ud if single else os.path.join(ud, (ls.get('profile') or {}).get('last_used') or 'Default')
+    try: pref = rd(os.path.join(pdir, 'Preferences'))
+    except Exception: pref = {}
+    return ls, pref, pdir
+
+def _walk(o, path=''):
+    if isinstance(o, dict):
+        for k, v in o.items(): yield from _walk(v, path + '.' + str(k))
+    else: yield path.lstrip('.'), o
+
+def builtin_vpn(ls, pref):
+    # 浏览器自带 VPN / 代理（Edge 安全网络、Opera VPN、Brave VPN 等）：字段名各家不一样、也没公开，
+    # 只按名字里带 vpn / secure_network / proxy_switcher 且值是「开」去找，找到只提醒、不判红
+    hits = []
+    for src in (ls, pref):
+        for path, v in _walk(src):
+            low = path.lower()
+            if not re.search(r'vpn|secure_?network|proxy_switcher', low): continue
+            leaf = low.rsplit('.', 1)[-1]
+            if v is True and re.search(r'enabl|^on$|active|connected|turned_on', leaf): hits.append(path)
+    return hits
+
+def geo_setting(pref, site='claude.ai'):
+    # 定位权限：1=允许 2=阻止 其它/没有=询问。返回 (默认, 这个网站)
+    p = pref.get('profile') or {}
+    dflt = (p.get('default_content_setting_values') or {}).get('geolocation')
+    ex = (p.get('content_settings') or {}).get('exceptions') or {}
+    site_v = None
+    for key in ('geolocation', 'geolocation_with_options'):
+        for pat, v in (ex.get(key) or {}).items():
+            if site in pat.lower():
+                st = v.get('setting') if isinstance(v, dict) else v
+                if isinstance(st, dict): st = st.get('setting', st.get('value'))
+                if isinstance(st, int): site_v = st
+    return dflt, site_v
+
+def proxy_exts(pdir):
+    bad = []
+    for mf in glob.glob(os.path.join(pdir, 'Extensions', '*', '*', 'manifest.json')):
+        try:
+            m = json.load(open(mf, encoding='utf-8-sig'))
+            perms = [str(x) for x in (m.get('permissions') or []) + (m.get('optional_permissions') or [])]
+            if 'proxy' in perms:
+                n = m.get('name', '')
+                bad.append(n if not n.startswith('__MSG') else os.path.basename(os.path.dirname(os.path.dirname(mf))))
+        except Exception: pass
+    return sorted(set(bad))
+
+def other_browsers(o):
+    o.head('其它浏览器')
+    found = 0
+    for name, ud, single in BROWSERS:
+        ud = os.path.expandvars(ud)
+        if not os.path.isdir(ud): continue
+        found += 1
+        ls, pref, pdir = browser_prefs(ud, single)
+        if not pref: o.info(f'{name}：装了，但读不到设置', '没用过的话不用管'); continue
+        doh = ((pref.get('dns_over_https') or {}).get('mode')) or (ls.get('dns_over_https') or {}).get('mode', '')
+        vpn = builtin_vpn(ls, pref)
+        ext = proxy_exts(pdir)
+        if doh == 'secure': o.say(False, f'{name} 开了「安全 DNS」', '会绕开 Clash 的 DNS，请在这个浏览器的设置里关掉')
+        if vpn: o.say(None, f'{name} 可能开着自带的 VPN / 代理', '、'.join(vpn[:3]) + '。自带 VPN 会绕开 Clash，用它打开 Claude/Google 前请关掉（Edge 叫「安全网络」，Opera 叫「VPN」）')
+        if ext: o.say(None, f'{name} 有能改代理的插件', '、'.join(ext) + '（如果是 SwitchyOmega/VPN 插件，请关掉）')
+        if doh != 'secure' and not vpn and not ext: o.say(True, f'{name} 没发现自带 VPN、安全 DNS、代理插件', '')
+    if not found: o.info('除了 Chrome，没找到别的常见浏览器', '')
+
+def location_check(o):
+    o.head('定位')
+    base = r'SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location'
+    def rv(hk, sub=''):
+        try: return winreg.QueryValueEx(winreg.OpenKey(hk, base + sub), 'Value')[0]
+        except OSError: return None
+    sysv, userv = rv(winreg.HKEY_LOCAL_MACHINE), rv(winreg.HKEY_CURRENT_USER)
+    if sysv == 'Deny': o.say(True, 'Windows 定位服务关着', '')
+    elif userv == 'Deny': o.say(True, 'Windows 定位：不允许应用访问位置', '')
+    else: o.say(None, 'Windows 定位服务开着', '建议关掉：Windows 设置 → 隐私和安全性 → 位置 → 关闭「定位服务」')
+    lst = [('Chrome', UD, False)] + [(n, os.path.expandvars(u), s1) for n, u, s1 in BROWSERS]
+    for name, ud, single in lst:
+        if not os.path.isdir(ud): continue
+        ls, pref, pdir = browser_prefs(ud, single)
+        if not pref: continue
+        dflt, site = geo_setting(pref)
+        if site == 1: o.say(False, f'{name} 允许 claude.ai 读取位置', f'在 {name} 打开 claude.ai，点地址栏左边的图标 → 位置 → 改成「阻止」')
+        elif dflt == 1: o.say(None, f'{name} 默认允许网站读取位置', f'{name} 设置 → 隐私和安全 → 网站设置 → 位置 → 改成「不允许网站查看你的位置」')
+        else: o.say(True, f'{name} 没有允许 claude.ai 读取位置', '默认：' + {2: '阻止'}.get(dflt, '询问'))
+
+VERGE = os.path.expandvars(r'%APPDATA%\io.github.clash-verge-rev.clash-verge-rev')
+def verge_current():
+    # 不装 yaml 库：按缩进简单读 profiles.yaml，拿到当前配置的 type 和 option 里的 merge/script
+    try: txt = open(os.path.join(VERGE, 'profiles.yaml'), encoding='utf-8').read()
+    except Exception: return None
+    m = re.search(r'^current:\s*(\S+)', txt, re.M)
+    if not m: return None
+    cur = m.group(1).strip('\'"')
+    blk = re.search(r'^- uid:\s*' + re.escape(cur) + r'\s*\n(.*?)(?=^- uid:|\Z)', txt, re.M | re.S)
+    if not blk: return None
+    b = blk.group(1); g = lambda k: (re.search(r'^\s+' + k + r':\s*(\S+)', b, re.M) or [None, None])[1]
+    return {'uid': cur, 'type': g('type'), 'name': g('name'), 'merge': g('merge'), 'script': g('script'), 'file': g('file')}
+
+def rules_update(o):
+    o.head('规则更新')
+    try: prov = get('/providers/rules').get('providers') or {}
+    except Exception: prov = None
+    if prov is None: o.info('读不到规则集', '')
+    elif not prov: o.info('没有用远程规则集', '')
+    else:
+        old = []
+        for n, v in prov.items():
+            if str(v.get('vehicleType', '')).upper() != 'HTTP': continue
+            t = v.get('updatedAt') or ''
+            try:
+                import datetime
+                days = (datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(re.sub(r'(\.\d{6})\d+', r'\1', t).replace('Z', '+00:00'))).days
+            except Exception: days = None
+            if days is None or days > 14: old.append(f"{n}（{'没更新过' if days is None else f'{days} 天没更新'}）")
+        if old: o.say(None, '规则集很久没更新了', '、'.join(old) + '。Clash Verge → 规则 → 点右上角「更新全部」，或检查网络')
+        else: o.say(True, '规则集最近更新过', f'{len(prov)} 个规则集，都在 14 天内')
+    # 我们加的规则（Claude/Google 走出口、UDP 拒绝、兜底拒绝）要放在「扩展配置/脚本」里，订阅更新才不会冲掉
+    c = verge_current()
+    if not c: o.info('读不到 Clash Verge 的配置列表', ''); return
+    if c['type'] != 'remote':
+        o.say(True, '当前配置是本地配置，不会被订阅更新覆盖', ''); return
+    mine = ''
+    for k in ('merge', 'script'):
+        f = os.path.join(VERGE, 'profiles', f"{c[k]}.{'yaml' if k == 'merge' else 'js'}") if c.get(k) else None
+        if f and os.path.exists(f):
+            try: mine += open(f, encoding='utf-8').read()
+            except Exception: pass
+    for f in ('Merge.yaml', 'Script.js'):   # 全局扩展配置/脚本
+        try: mine += open(os.path.join(VERGE, 'profiles', f), encoding='utf-8').read()
+        except Exception: pass
+    if 'claude.ai' in mine: o.say(True, '我们加的规则在「扩展配置」里，订阅更新不会冲掉', '')
+    else: o.say(None, '没在「扩展配置/扩展脚本」里找到我们加的规则', '规则可能写在订阅文件里，更新订阅后会被冲掉。下次更新订阅后，请再做一次「快速体检」看规则还在不在')
 
 def chrome_daily(o):
     # 每天快速体检顺带查浏览器：不打开 Chrome，只读设置文件 + 看现有连接
@@ -657,6 +829,131 @@ except Exception:   # 源码运行时模块在 ..\封号排查\
     except Exception: ban_check = None
 BAN_LAST = [None]   # 最近一次封号排查的结果（要发给我们时用）
 
+# ---------------- 查 IP 质量（模块 ip_check.py 由查IP会话维护，这里只接线） ----------------
+try: import ip_check
+except Exception:   # 源码运行时模块在 ..\查IP\
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '查IP'))
+    try: import ip_check
+    except Exception: ip_check = None
+IP_LAST = {}   # 'ipme' / 'ipq' → 最近一次结果（列表），给「请人帮我看」和「在浏览器打开」用
+
+def clash_proxy():
+    try:
+        port = get('/configs').get('mixed-port')
+        if port: return f'http://127.0.0.1:{port}'
+    except Exception: pass
+    return None   # 读不到端口就用系统代理
+
+def ip_ev(o, ev):
+    for e in ev or []:
+        if isinstance(e, dict): o.emit('ev', f"{e.get('site', '')}　{e.get('text', '')}", e.get('url', '') or '')
+
+def ip_urls(r):
+    # 结果里出现过的所有链接（手动看的网站 + 每条依据），只有这些允许从界面点开
+    us = [l.get('url') if isinstance(l, dict) else l for l in r.get('manual_links') or []]
+    us += [c.get('url') for c in r.get('checked') or []] + [e.get('url') for e in r.get('head_evidence') or [] if isinstance(e, dict)]
+    for key in ('fails', 'warns', 'goods', 'infos'):
+        for x in r.get(key) or []: us += [e.get('url') for e in x.get('evidence') or [] if isinstance(e, dict)]
+    return [u for u in us if u]
+
+def ip_checked(o, r, suffix=''):
+    # 逐个列出查了哪些网站、各自查到什么（顾客嫌看起来只查了两个网站）
+    ck = r.get('checked') or []
+    if not ck: return
+    o.head('查了哪些网站' + suffix)
+    for c in ck:
+        if c.get('ok'): o.info(c.get('name', ''), c.get('result', ''))
+        else: o.say(None, f"{c.get('name', '')}（没查到）", c.get('result', ''))
+        if c.get('url'): o.emit('ev', '原始数据', c['url'])
+    done = {c.get('name') for c in ck}
+    rest = [l.get('name') for l in r.get('manual_links') or [] if isinstance(l, dict) and l.get('name') not in done]
+    if rest: o.info('、'.join(rest), '要在浏览器里看，下面有链接')
+
+def ip_show(o, r, title=None):
+    v = r.get('verdict')
+    if title: o.head(title)
+    o.say({'PASS': True, 'FAIL': False}.get(v), r.get('head') or '没有结论', f"用时 {r.get('seconds', '?')} 秒")
+    ip_ev(o, r.get('head_evidence'))
+    for key, ok in (('fails', False), ('warns', None), ('goods', True)):
+        for x in r.get(key) or []: o.say(ok, x.get('msg', ''), ''); ip_ev(o, x.get('evidence'))
+    for x in r.get('infos') or []: x.get('code') != 'sources_checked' and (o.info(x.get('msg', ''), ''), ip_ev(o, x.get('evidence')))
+    if r.get('sources_failed'): o.say(None, '部分网站没查到，结论可能不全', '、'.join(r['sources_failed']))
+    ip_checked(o, r, '')
+
+def ip_links(o, rs, ips=None):
+    seen = []
+    for i, r in enumerate(rs):
+        for l in r.get('manual_links') or []:
+            u = l.get('url') if isinstance(l, dict) else str(l)
+            n = l.get('name', u) if isinstance(l, dict) else u
+            if ips and len(ips) > 1: n = f'{n}（{ips[i]}）'
+            if u and u not in [x[1] for x in seen]: seen.append((n, u))
+    if seen:
+        o.head('还可以在浏览器里看')
+        for n, u in seen: o.emit('link', n, u)
+
+def ip_me(o, quick):
+    o.head('结论')
+    if not ip_check: o.say(False, '查 IP 模块没找到', '软件不完整，重新下载一次'); return
+    r = ip_check.check_my_exit(proxy=clash_proxy())
+    IP_LAST['ipme'] = [r]
+    v = r.get('verdict')
+    if v == 'NO_PROXY':
+        o.say(False, r.get('head') or '出口是国内 IP，没走代理', '先打开 Clash Verge，再查一次'); return
+    o.say({'PASS': True, 'FAIL': False}.get(v), r.get('head') or '没有结论', (f"出口 IP：{r.get('exit_ip')}　" if r.get('exit_ip') else '') + f"用时 {r.get('seconds', '?')} 秒")
+    ip_ev(o, r.get('head_evidence'))
+    tz = r.get('tz') or {}
+    if tz: o.info('时区', f"电脑 {tz.get('system_offset', '?')}，IP 所在地 {tz.get('ip_offset', '?')}（{tz.get('ip_timezone', '')}）")
+    o.head('详细')
+    for key, ok in (('fails', False), ('warns', None), ('goods', True)):
+        for x in r.get(key) or []: o.say(ok, x.get('msg', ''), ''); ip_ev(o, x.get('evidence'))
+    for x in r.get('infos') or []: x.get('code') != 'sources_checked' and (o.info(x.get('msg', ''), ''), ip_ev(o, x.get('evidence')))
+    if r.get('sources_failed'): o.say(None, '部分网站没查到，结论可能不全', '、'.join(r['sources_failed']))
+    ip_checked(o, r, '')
+    # DNS / WebRTC：用快速体检已有的结果，不重复查
+    o.head('DNS 和 WebRTC（用「快速体检」的结果）')
+    L = {a: (k, b) for k, a, b in (quick or {}).get('lines', []) if k in ('ok', 'bad', 'note')}
+    got = False
+    for n, show in (('DNS 都交给了 Clash（198.18 开头的假地址）', 'DNS 没有漏'), ('UDP 去 Google/Claude 没有走直连', 'WebRTC / UDP 没有走直连')):
+        if n in L: got = True; o.say({'ok': True, 'bad': False}.get(L[n][0]), show if L[n][0] == 'ok' else n, L[n][1])
+    if not got: o.info('快速体检还没做完' if quick and not quick.get('done') else '还没有快速体检的结果', '做完「快速体检」后，再点一次「查我现在的出口」，这里就会一起显示 DNS 和 WebRTC')
+    ip_links(o, [r])
+    o.head('说明'); o.info(r.get('note') or '合格只代表能用，不代表马上能用，还要做配置检查。', '')
+
+def ip_query(o, text):
+    import re as _re
+    import ipaddress
+    words, ips, badw = [x for x in _re.split(r'[\s,，;；、]+', text or '') if x], [], []
+    for x in words:
+        try:
+            a = ipaddress.ip_address(x)
+            if a.is_private or a.is_loopback or a.is_reserved or a.is_multicast or a.is_unspecified: badw.append(x + '（内网/保留地址）')
+            elif str(a) not in ips: ips.append(str(a))
+        except ValueError: badw.append(x)
+    ips = ips[:10]
+    o.head('结论')
+    if not ip_check: o.say(False, '查 IP 模块没找到', '软件不完整，重新下载一次'); return
+    if badw: o.say(None, '这些不是能查的 IP，跳过了', '、'.join(badw[:10]) + '。IP 的样子像 63.88.221.28')
+    if not ips:
+        if not badw: o.say(None, '没填 IP', '在弹框里填一个或几个 IP')
+        return
+    px, rs = clash_proxy(), []
+    for ip in ips:
+        r = ip_check.check_ip(ip, proxy=px); rs.append(r)
+    IP_LAST['ipq'] = rs
+    for ip, r in zip(ips, rs):
+        o.say({'PASS': True, 'FAIL': False}.get(r.get('verdict')), f"{ip}：{r.get('head') or '没有结论'}", f"用时 {r.get('seconds', '?')} 秒")
+        ip_ev(o, r.get('head_evidence'))
+    for ip, r in zip(ips, rs):
+        o.head(f'{ip} 的详细' if len(rs) > 1 else '详细')
+        for key, ok in (('fails', False), ('warns', None), ('goods', True)):
+            for x in r.get(key) or []: o.say(ok, x.get('msg', ''), ''); ip_ev(o, x.get('evidence'))
+        for x in r.get('infos') or []: x.get('code') != 'sources_checked' and (o.info(x.get('msg', ''), ''), ip_ev(o, x.get('evidence')))
+        if r.get('sources_failed'): o.say(None, '部分网站没查到，结论可能不全', '、'.join(r['sources_failed']))
+        ip_checked(o, r, f'（{ip}）' if len(rs) > 1 else '')
+    ip_links(o, rs, ips)
+    o.head('说明'); o.info((rs[0].get('note') if rs else '') or '合格只代表能用，不代表马上能用，还要做配置检查。', '')
+
 def ban_scan(o, ban_text, extra):
     o.head('结论')
     if not ban_check: o.say(False, '封号排查模块没找到', '软件不完整，重新下载一次'); return
@@ -679,7 +976,7 @@ def ban_scan(o, ban_text, extra):
     flush()
 
 ORDER = ['quick', 'browser', 'deep', 'guard', 'off']
-TITLE = {'quick': '快速体检', 'browser': '浏览器实测', 'deep': '深度检查', 'guard': '断网开关状态', 'off': '关闭断网开关', 'ban': '封号排查'}
+TITLE = {'ipme': '查我现在的出口', 'ipq': '输入 IP 查', 'quick': '快速体检', 'browser': '浏览器实测', 'deep': '深度检查', 'guard': '断网开关状态', 'off': '关闭断网开关', 'ban': '封号排查'}
 TAGW = {'ok': '通过', 'bad': '失败', 'note': '注意', 'info': '信息'}
 
 # ---------------- 使用情况上报（顾客同意后才发；不发密码） ----------------
@@ -740,6 +1037,7 @@ TELE = Tele()
 class Api:
     def __init__(self):
         self.res, self.busy, self.status, self.ver = {}, None, '', 0
+        self.busy2, self.status2 = None, ''   # 查 IP 单独一条线
         self.profs, self.last, self.ls = chrome_profiles()
         self.lock = threading.Lock()
     def info(self):
@@ -769,9 +1067,21 @@ class Api:
         missing = [TITLE[k] for k in ORDER if k != 'off' and not self.res.get(k, {}).get('done')]
         try:
             TELE.post('/report', {'summary': '【请人帮我看】' + self.summary().get('text', ''),
-                                  'body': self.report_text() + ('\n（还没做的：' + '、'.join(missing) + '）' if missing else '')}, 40)
+                                  'body': self.report_text() + ('\n（还没做的：' + '、'.join(missing) + '）' if missing else '') + self.ip_text()}, 40)
             return {'ok': True, 'cid': TELE.s.get('cid', '')}
         except Exception: return {'ok': False, 'msg': '网络不通，没发出去。可以点「导出报告」存到桌面，再用微信发给我们。'}
+    def ip_text(self):
+        if not ip_check: return ''
+        out = []
+        for k in ('ipme', 'ipq'):
+            for r in IP_LAST.get(k) or []:
+                try: out.append('\n\n【查IP】' + TITLE[k] + '\n' + mask(ip_check.to_text(r)))
+                except Exception: pass
+        return ''.join(out)
+    def open_url(self, url):
+        ok = any(url in ip_urls(r) for rs in IP_LAST.values() for r in rs)
+        if ok and str(url).startswith(('https://', 'http://')): os.startfile(url)
+        return ok
     def ban_extra(self):
         # 从最近一次快速体检里带几条旁证给封号排查
         q = self.res.get('quick')
@@ -795,19 +1105,27 @@ class Api:
             return {'ok': True, 'cid': TELE.s.get('cid', '')}
         except Exception: return {'ok': False, 'msg': '网络不通，没发出去。等网好了再点一次。'}
     def start(self, key, prof=None):
-        if self.busy: return self.busy == key   # 同一项已经在做（比如打开时自动开始的快速体检），当作已开始
+        ip = key in ('ipme', 'ipq')   # 查 IP 不碰 Google/Claude、不弹授权框，可以和别的检查同时做
+        cur = self.busy2 if ip else self.busy
+        if cur: return cur == key   # 同一条线上已经有一项在做
         fn = {'quick': quick_check, 'deep': deep_check, 'guard': guard_status, 'off': guard_off}.get(key)
         args = ()
         if key == 'ban':
             fn, args = ban_scan, (str(prof or '').strip()[:60], self.ban_extra())
+        if key == 'ipme': fn, args = ip_me, (self.res.get('quick'),)
+        if key == 'ipq': fn, args = ip_query, (str(prof or '')[:400],)
         if key == 'browser':
             if not CHROME: return False
             pname = next((n for d, n in self.profs if d == prof), '默认')
             fn, args = browser_test, (prof, pname, self.ls, self.tick)
-        self.busy = key; self.status = f'正在做「{TITLE[key]}」，请稍等，不要关窗口……'
         TELE.track('start', key); t0 = time.time()
-        if key in ('deep', 'guard', 'off', 'ban'): self.status += '马上会弹出 Windows「是否允许更改」，请点「是」；没看到的话，点任务栏里闪烁的盾牌图标。'
-        TICK[0] = self.tick
+        if ip:
+            n = len([x for x in re.split(r'[\s,，;；、]+', str(prof or '')) if x]) if key == 'ipq' else 1
+            self.busy2, self.status2 = key, f'正在「{TITLE[key]}」，' + (f'{n} 个 IP 大约 {n * 10} 秒……' if n > 1 else '大约 15 秒……')
+        else:
+            self.busy = key; self.status = f'正在做「{TITLE[key]}」，请稍等，不要关窗口……'
+            if key in ('deep', 'guard', 'off', 'ban'): self.status += '马上会弹出 Windows「是否允许更改」，请点「是」；没看到的话，点任务栏里闪烁的盾牌图标。'
+            TICK[0] = self.tick
         r = self.res[key] = {'lines': [], 'fails': [], 'time': time.strftime('%H:%M:%S'), 'done': False}
         def emit(kind, a, b):
             with self.lock: r['lines'].append((kind, a, b)); self.ver += 1
@@ -816,8 +1134,12 @@ class Api:
             try: fn(o, *args)
             except Exception as e: o.say(False, '程序出错', repr(e)[:300])
             with self.lock:
-                r['fails'], r['done'], r['skipped'], r['usable'], r['bhint'] = o.fails, True, o.skipped, getattr(o, 'usable', None), getattr(o, 'browser_hint', None); self.busy = None
-                self.status = (f'「{TITLE[key]}」没做成，可以再点一次。' if o.skipped else f'「{TITLE[key]}」做完了，可以点下一张。'); self.ver += 1
+                r['fails'], r['done'], r['skipped'], r['usable'], r['bhint'] = o.fails, True, o.skipped, getattr(o, 'usable', None), getattr(o, 'browser_hint', None)
+                if ip: self.busy2, self.status2 = None, ''
+                else:
+                    self.busy = None
+                    self.status = (f'「{TITLE[key]}」没做成，可以再点一次。' if o.skipped else f'「{TITLE[key]}」做完了，可以点下一张。')
+                self.ver += 1
             TELE.track('done', key, {'r': 'skip' if o.skipped else ('fail' if o.fails else 'pass'), 'fails': o.fails[:20], 'secs': int(time.time() - t0)})
         threading.Thread(target=work, daemon=True).start()
         return True
@@ -827,12 +1149,12 @@ class Api:
         with self.lock:
             if ver == self.ver: return None
             secs = []
-            for k in ORDER + ['ban']:
+            for k in ORDER + ['ban', 'ipme', 'ipq']:
                 r = self.res.get(k)
                 if not r: continue
                 secs.append({'key': k, 'title': TITLE[k], 'time': r['time'], 'done': r['done'], 'skipped': r.get('skipped', False), 'fails': len(r['fails']),
                              'lines': [[kind, mask(str(a)), mask(str(b))] for kind, a, b in r['lines']]})
-            return {'ver': self.ver, 'busy': self.busy, 'status': self.status, 'sections': secs, 'summary': self.summary(), 'chips': self.chips(), 'daily': self.daily()}
+            return {'ver': self.ver, 'busy': self.busy, 'status': self.status, 'busy2': self.busy2, 'status2': self.status2, 'sections': secs, 'summary': self.summary(), 'chips': self.chips(), 'daily': self.daily()}
     def chips(self):
         # 快速体检里最要紧的几条，放到最上面，不用往下翻
         q = self.res.get('quick')
@@ -862,9 +1184,10 @@ class Api:
         ('dns', 'DNS 有没有漏', None, ('DNS 都交给了 Clash（198.18 开头的假地址）',)),
         ('udp', 'UDP 有没有漏', None, ('UDP 去 Google/Claude 没有走直连',)),
         ('v6', 'IPv6', None, ('没有暴露本地 IPv6',)),
-        ('clash', 'Clash 规则和模式', ('Clash', '规则', '策略组'), None),
+        ('tz', '电脑时区', None, ('电脑时区和出口 IP 一致',)),
+        ('clash', 'Clash 规则和模式', ('Clash', '规则', '策略组', '规则更新'), None),
         ('guard', '断网开关', ('断网开关（简单看）',), None),
-        ('chrome', 'Chrome 设置', ('浏览器（Chrome）',), None),
+        ('chrome', '浏览器和定位', ('浏览器（Chrome）', '其它浏览器', '定位'), None),
         ('other', '别的代理 / 网速', ('别的代理 / VPN', '分段测速（哪一段坏了）'), None),
     ]
     def daily(self):
@@ -875,7 +1198,7 @@ class Api:
         for kind, a, b in q['lines']:
             if kind == 'head': head = a; continue
             for k, _, heads, names in self.DAILY:
-                if (names and a in names) or (heads and head in heads and not (k == 'ip' and a == '没有暴露本地 IPv6')):
+                if (names and a in names) or (heads and head in heads and not (k == 'ip' and a in ('没有暴露本地 IPv6', '电脑时区和出口 IP 一致'))):
                     items[k].append([kind, mask(str(a)), mask(str(b))]); break
         L = {a: (kind, b) for kind, a, b in q['lines'] if kind in ('ok', 'bad', 'note')}
         out = []
@@ -895,7 +1218,11 @@ class Api:
                     text = ' · '.join(x for x in (ipm, ex[1] if len(ex) > 1 else '', org) if x) or '在海外'
                 else:
                     text = {'dns': '没漏，都交给了 Clash', 'udp': '没漏，没有走直连', 'v6': '没有暴露本地 IPv6',
-                            'clash': '规则模式，GLOBAL 没选直连', 'guard': '开着', 'chrome': '没发现问题', 'other': '没发现问题'}[k]
+                            'clash': '规则模式，GLOBAL 没选直连', 'tz': '一致', 'guard': '开着', 'chrome': '没发现问题', 'other': '没发现问题'}[k]
+            if k == 'tz' and st in ('ok', 'note'):
+                d = next((i[2] for i in it), '')
+                if st == 'ok': text = '一致 · ' + (d.split('，')[0].replace('电脑 ', '') if d else '')
+                else: text = '不一致，建议改成 IP 的时区' if d.startswith('不一致') else '没查到 IP 的时区'
             if st == 'na' and k == 'chrome': text = '没找到 Chrome'
             if st == 'na' and k == 'other': text = '没发现问题'; st = 'ok' if q['done'] else st
             out.append({'id': k, 'name': name, 'st': st, 'text': text, 'items': it})
@@ -905,7 +1232,7 @@ class Api:
         done = [TITLE[k] for k in ORDER if k in self.res and self.res[k]['done'] and k != 'off']
         skip = [TITLE[k] for k in ORDER if k in self.res and self.res[k].get('skipped') and k != 'off']
         sk = f'「{"、".join(skip)}」没做成，可以再点一次。' if skip else ''
-        if not done and not fails: return {'kind': 'idle', 'text': '正在自动查「能不能用」，大约 1 分钟……' if self.busy == 'quick' else '先点「快速体检」，大约 1 分钟。'}
+        if not done and not fails: return {'kind': 'idle', 'text': '正在查「能不能用」，大约 1 分钟……' if self.busy == 'quick' else '点「快速体检」开始，大约 1 分钟。'}
         q = self.res.get('quick') or {}
         if fails:
             cant = [x for x in ('能打开 Google', '能打开 Claude') if x in fails]
@@ -972,7 +1299,7 @@ def serve(api):
         def do_POST(self):
             if self.headers.get('X-Token') != TOKEN: return self.send(403, b'{}')
             m = self.path.strip('/').split('/')[-1]
-            if m not in ('info', 'start', 'poll', 'export', 'settings', 'click', 'feedback', 'send_report', 'help_me', 'ban_report', 'ban_send'): return self.send(404, b'{}')
+            if m not in ('info', 'start', 'poll', 'export', 'settings', 'click', 'feedback', 'send_report', 'help_me', 'ban_report', 'ban_send', 'open_url'): return self.send(404, b'{}')
             n = int(self.headers.get('Content-Length') or 0)
             args = json.loads(self.rfile.read(n) or b'[]') if n else []
             LAST_SEEN[0] = time.time()
@@ -997,4 +1324,4 @@ if __name__ == '__main__':
     # 窗口关掉后页面不再来问进度，30 秒后自己退出（正在做检查时不退）
     while True:
         time.sleep(5)
-        if not ui_api.busy and time.time() - LAST_SEEN[0] > 30: TELE.flush(); break
+        if not ui_api.busy and not ui_api.busy2 and time.time() - LAST_SEEN[0] > 30: TELE.flush(); break

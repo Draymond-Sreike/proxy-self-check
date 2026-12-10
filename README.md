@@ -27,6 +27,7 @@
 - `main.py`：程序（只用 Python 标准库），在本机 127.0.0.1 起一个小网页服务，用 Edge 独立窗口显示界面。
 - `ui.html`：界面。
 - `ban_check.py`：封号排查（读 Clash 日志里 Claude/Google 有没有直连过，只读）。
+- `ip_check.py`：查 IP 质量（ip-api、ipinfo、Scamalytics、iping、net.coffee、IP2Location、IPPure 一起查，判断是不是机房/代理 IP，每条结论带依据链接，只读）。
 - `qr.png`：联系我们的微信二维码。
 - `sitecustomize.py`：双击 `代理自检.exe`（改名的官方 pythonw.exe）时拉起 `main.py`。
 - `脚本/`：出口 IP 查询、电脑干净检查（只读）。
