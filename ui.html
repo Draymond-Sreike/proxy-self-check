@@ -141,7 +141,7 @@ pre{margin:0 14px 12px;background:#f7f8fb;border-radius:10px;padding:10px;font:1
   <div class="list" style="margin-top:14px">
     <div class="row act pri" id="helpme"><div class="ic">💬</div><div class="nb2"><div class="n">请人帮我看<i class="q" data-tip="把检查结果发给我们，扫码加微信">?</i></div></div><span class="more">›</span></div>
   </div>
-  <div class="small"><a id="exp">导出报告</a><a id="fb">有疑问 / 提建议</a><span class="sp"></span><a class="red" id="off">关闭断网开关</a></div>
+  <div class="small"><a id="exp">导出报告</a><a id="fb">有疑问 / 提建议</a><a id="pickb">改选浏览器</a><span class="sp"></span><a class="red" id="off">关闭断网开关</a></div>
   <div class="small" style="margin-top:4px"><a id="tele"></a></div>
  </div>
 </div>
@@ -187,16 +187,36 @@ function form(title,html,okText='确定',cancel='取消'){return new Promise(res
 const sec=k=>S&&S.sections.find(x=>x.key===k);
 const done=k=>{const x=sec(k);return x&&x.done&&!x.skipped&&!x.blocked};
 
+async function pickBrowsers(first){
+  const cur=info.browsers||[...(info.chrome?['chrome']:[]),...(info.edge?['edge']:[])];
+  const box=(v,t,dis)=>`<label style="display:flex;gap:8px;align-items:center;justify-content:flex-start;text-align:left;margin:6px 0;font-weight:normal"><input type="checkbox" class="bk" style="width:16px;height:16px;flex:none;margin:0" value="${v}" ${cur.includes(v)?'checked':''}>${t}${dis?'<span style="color:#999;font-size:12px">（这台电脑没找到）</span>':''}</label>`;
+  const html=`<p style="margin:0 0 8px;color:#444">你平时用哪个浏览器上 Claude？<b>偶尔用的也要勾上</b>，没勾的浏览器软件不会细查。</p>`+box('chrome','Chrome',!info.chrome)+box('edge','Edge',!info.edge)+box('other','别的浏览器（360、QQ、Brave、Opera……）')+
+    `<p style="margin:8px 0 0;color:#888;font-size:12px">目前只能实测 Chrome 和 Edge。用别的浏览器上 Claude，请点「请人帮我看」联系我们，配合测试后会更新软件。以后可以点首页下面「改选浏览器」。</p>`;
+  while(true){
+    const ok=await form('你用哪个浏览器上 Claude？',html,'保存',first?'':'取消');
+    if(!ok)return;
+    const v=[...document.querySelectorAll('.bk')].filter(x=>x.checked).map(x=>x.value);
+    if(!v.length){await ask('至少勾一个','不知道的话，就把 Chrome 和 Edge 都勾上。','好的',false,'');continue}
+    await api.set_browsers(v);info.browsers=v;
+    if(v.length===1&&v[0]==='other')await ask('别的浏览器暂时测不了','快速体检会照常查代理和网络；浏览器实测只能测 Chrome 和 Edge。需要的话点「请人帮我看」联系我们。','好的',false,'');
+    return}}
+
 function teleLink(){$('tele').textContent='编号 '+(info.cid||'')+' · 发送使用情况：'+(info.consent?'开':'关');$('tele').className=info.consent?'':'off'}
 
 async function start(k){
   const lb=S&&(k.startsWith('ip')?S.busy2:S.busy);
   if(lb){await ask('请稍等',`「${NAME[lb]||'检查'}」还在做，做完再点。`,'好的',false,'');return}
   if(k==='browser'){
-    if(!info.chrome){await ask('没找到 Chrome','这一项只认 Chrome。请先装好 Chrome 再做。','好的',false,'');return}
-    const opts=info.profiles.length?info.profiles.map(p=>`<option value="${esc(p.dir)}" ${p.dir===info.last?'selected':''}>${esc(p.name)}${p.dir===info.last?'（上次用的）':''}</option>`).join(''):'<option value="">默认</option>';
-    if(!await form('浏览器实测',`<p style="margin:0 0 10px;color:#444">会用 Chrome 自动打开几个网页，最长 90 秒，测完自动关掉。<i class="q" data-tip="会打开 Google、YouTube、Claude 等 5 个网页，只打开、不用登录，看每一条连接是不是都走了代理。">?</i></p><label>用哪个 Chrome 用户</label><select id="prof">${opts}</select>`,'开始'))return;
-    api.start('browser',$('prof').value||null);return}
+    if(!info.browsers)await pickBrowsers(true);
+    const sel=info.browsers||[],kinds=[['chrome','Chrome',info.chrome],['edge','Edge',info.edge]].filter(k=>k[2]&&sel.includes(k[0]));
+    if(!kinds.length){await ask('没有能实测的浏览器','你选的浏览器里没有 Chrome 或 Edge（或者这台电脑没装）。目前只能实测 Chrome 和 Edge，用别的浏览器上 Claude 请点「请人帮我看」联系我们。可以点首页下面「改选浏览器」。','好的',false,'');return}
+    const rows=kinds.map(([k,t])=>{const ps=info.profiles.filter(p=>k==='edge'?p.dir.startsWith('edge:'):!p.dir.startsWith('edge:'));
+      const opts=ps.length?ps.map(p=>`<option value="${esc(p.dir)}" ${p.dir===info.last?'selected':''}>${esc(p.name.replace(/^(Chrome|Edge) · /,''))}${p.dir===info.last?'（上次用的）':''}</option>`).join(''):`<option value="${k==='edge'?'edge:Default':''}">默认</option>`;
+      return `<label style="display:flex;gap:8px;align-items:center;justify-content:flex-start;text-align:left;margin:8px 0 4px"><input type="checkbox" class="bt" style="width:16px;height:16px;flex:none;margin:0" value="${k}" checked>${t}，用这个用户：</label><select id="p_${k}">${opts}</select>`}).join('');
+    if(!await form('浏览器实测',`<p style="margin:0 0 10px;color:#444">会用勾选的浏览器先探路、再自动打开几个网页，每个最长 90 秒，测完自动关掉。<br><span style="color:#888;font-size:12px">目前只能实测 Chrome 和 Edge。你平时用别的浏览器上 Claude 的话，请点「请人帮我看」联系我们，配合测试后会更新软件。</span></p>`+rows,'开始'))return;
+    const pick=[...document.querySelectorAll('.bt')].filter(x=>x.checked).map(x=>$('p_'+x.value).value||(x.value==='edge'?'edge:Default':null));
+    if(!pick.length)return;
+    api.start('browser',pick);return}
   if(k==='ban'){
     const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
     const ago=n=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-n);return d};
@@ -356,7 +376,8 @@ async function loop(){try{const s=await api.poll(ver);if(s){ver=s.ver;S=s;render
 window.addEventListener('load',async()=>{
   info=await api.info();$('ver').textContent=info.version;
   teleLink();$('tele').onclick=async()=>{info.consent=!info.consent;await api.settings(info.consent,info.cid);teleLink()};
-  $('fb').onclick=feedback;$('helpme').onclick=helpMe;$('exp').onclick=exportR;$('off').onclick=guardOff;
+  $('fb').onclick=feedback;$('pickb').onclick=()=>pickBrowsers(false);$('helpme').onclick=helpMe;$('exp').onclick=exportR;$('off').onclick=guardOff;
   loop();
+  if(!info.browsers&&(info.chrome||info.edge))pickBrowsers(true);
 });
 </script></body></html>

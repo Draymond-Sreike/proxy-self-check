@@ -4,7 +4,7 @@
 import hashlib, os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v4.4.1'
+VERSION = 'v4.4.2'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 BROWSER_SECONDS = 90       # 浏览器实测最长秒数；5 个网站都出现后再看 20 秒就提前结束
 NOWIN = 0x08000000         # 子进程不弹黑窗口
@@ -991,6 +991,14 @@ def find_chrome():
     return None
 CHROME = find_chrome()
 UD = os.path.expandvars(r'%LocalAppData%\Google\Chrome\User Data')
+EDGE_UD = os.path.expandvars(r'%LocalAppData%\Microsoft\Edge\User Data')
+def edge_profiles():
+    try:
+        ls = json.load(open(os.path.join(EDGE_UD, 'Local State'), encoding='utf-8'))
+        info = (ls.get('profile') or {}).get('info_cache') or {}
+        return [('edge:' + d, 'Edge · ' + info[d].get('name', d)) for d in info]
+    except Exception: return []
+
 def chrome_profiles():
     try:
         ls = json.load(open(os.path.join(UD, 'Local State'), encoding='utf-8'))
@@ -1000,13 +1008,26 @@ def chrome_profiles():
     except Exception:
         return [], None, {}
 
+def lang_check(o, name, ls, pref):
+    # 浏览器语言：网站能看到（Accept-Language）。用海外 IP 却发中文，建议改成英文
+    it = (pref or {}).get('intl') or {}
+    langs = it.get('selected_languages') or it.get('accept_languages') or ((ls or {}).get('intl') or {}).get('app_locale') or ''
+    L = [x.strip() for x in str(langs).split(',') if x.strip()]
+    if not L: o.info(f'{name} 语言', '读不到，跟着 Windows 系统语言'); return
+    zh = [x for x in L if x.lower().startswith('zh')]
+    how = f'在 {name} 设置 → 语言，把 English (United States) 移到最上面，删掉中文'
+    if L[0].lower().startswith('zh'): o.say(None, f'{name} 语言是英文', f'现在是 {",".join(L)}，网站能看到你优先用中文。建议{how}')
+    elif zh: o.say(None, f'{name} 语言是英文', f'现在是 {",".join(L)}，列表里还有中文，网站也能看到。建议在 {name} 设置 → 语言里删掉中文')
+    else: o.say(True, f'{name} 语言是英文', ','.join(L))
+
 def chrome_settings(o, prof, ls):
     doh = (ls.get('dns_over_https') or {}).get('mode', '')
     try:
         pref = json.load(open(os.path.join(UD, prof, 'Preferences'), encoding='utf-8'))
         doh = ((pref.get('dns_over_https') or {}).get('mode')) or doh
-    except Exception: pass
-    o.say(doh != 'secure', 'Chrome 没开「安全 DNS」', doh or '默认（关）')
+    except Exception: pref = {}
+    lang_check(o, BR['name'], ls, pref)
+    o.say(doh != 'secure', f"{BR['name']} 没开「安全 DNS」", doh or '默认（关）')
     bad = []
     for mf in glob.glob(os.path.join(UD, prof, 'Extensions', '*', '*', 'manifest.json')):
         try:
@@ -1016,7 +1037,7 @@ def chrome_settings(o, prof, ls):
                 n = m.get('name', '')
                 bad.append(n if not n.startswith('__MSG') else os.path.basename(os.path.dirname(os.path.dirname(mf))))
         except Exception: pass
-    o.say(None if bad else True, '没有能改代理的 Chrome 插件', '、'.join(sorted(set(bad))) + ('（如果是 SwitchyOmega/VPN 插件，请关掉）' if bad else ''))
+    o.say(None if bad else True, f"没有能改代理的 {BR['name']} 插件", '、'.join(sorted(set(bad))) + ('（如果是 SwitchyOmega/VPN 插件，请关掉）' if bad else ''))
 
 SNAP = os.path.join(os.environ.get('LOCALAPPDATA', tempfile.gettempdir()), 'ProxySelfCheck', 'chrome_snapshot.json')
 def chrome_snapshot(prof):
@@ -1107,6 +1128,9 @@ def other_browsers(o):
         ud = os.path.expandvars(ud)
         if not os.path.isdir(ud): continue
         found += 1
+        key = 'edge' if name == 'Edge' else 'other'
+        if key not in sel_browsers():
+            o.info(f'{name}：你没选，没细查', '偶尔也用它上 Claude 的话，点首页下面「改选浏览器」勾上'); continue
         ls, pref, pdir = browser_prefs(ud, single)
         if not pref: o.info(f'{name}：装了，但读不到设置', '没用过的话不用管'); continue
         doh = ((pref.get('dns_over_https') or {}).get('mode')) or (ls.get('dns_over_https') or {}).get('mode', '')
@@ -1114,10 +1138,12 @@ def other_browsers(o):
         ext = proxy_exts(pdir)
         if doh == 'secure': o.say(False, f'{name} 开了「安全 DNS」', '会绕开 Clash 的 DNS，请在这个浏览器的设置里关掉')
         vg = [v for v in vpn if 'global' in v.lower()]
-        if vg: o.say(False, f'{name} 自带 VPN 开着', f'用 {name} 上 Claude/Google 会绕开 Clash 换出口，请关掉（Edge 叫「安全网络」，Opera 叫「VPN」），或只用 Chrome。（' + '、'.join(vg[:2]) + '）')
+        if vg: o.say(None, f'{name} 的设置文件里记着自带 VPN 开着', f'界面上可能显示关着（设置文件不一定准）。请在 {name} 设置里看一眼' + ('「使用 Microsoft Edge 安全网络」' if name == 'Edge' else '「VPN」') + '，开着就关掉。' + ('要用 Edge 上 Claude，先做一次「浏览器实测」选 Edge，以实测结果为准。' if name == 'Edge' else '') + '（' + '、'.join(vg[:2]) + '）')
         elif vpn: o.say(None, f'{name} 可能开着自带的 VPN / 代理', '、'.join(vpn[:3]) + '。自带 VPN 会绕开 Clash，用它打开 Claude/Google 前请关掉（Edge 叫「安全网络」，Opera 叫「VPN」）')
         if ext: o.say(None, f'{name} 有能改代理的插件', '、'.join(ext) + '（如果是 SwitchyOmega/VPN 插件，请关掉）')
         if doh != 'secure' and not vpn and not ext: o.say(True, f'{name} 没发现自带 VPN、安全 DNS、代理插件', '')
+        if name == 'Edge': lang_check(o, name, ls, pref)
+        if name != 'Edge': o.info(f'{name}：目前只能实测 Chrome 和 Edge', f'如果你用 {name} 上 Claude，请点「请人帮我看」联系我们，配合测试后会更新软件')
     if not found: o.info('除了 Chrome，没找到别的常见浏览器', '')
 
 def location_check(o):
@@ -1133,6 +1159,7 @@ def location_check(o):
     lst = [('Chrome', UD, False)] + [(n, os.path.expandvars(u), s1) for n, u, s1 in BROWSERS]
     for name, ud, single in lst:
         if not os.path.isdir(ud): continue
+        if {'Chrome': 'chrome', 'Edge': 'edge'}.get(name, 'other') not in sel_browsers(): continue
         ls, pref, pdir = browser_prefs(ud, single)
         if not pref: continue
         dflt, site = geo_setting(pref)
@@ -1290,7 +1317,7 @@ PORT = [0]
 PROBE_HTML = """<!doctype html><meta charset=utf-8><title>代理自检 · 浏览器探路</title>
 <body style="font:16px system-ui;padding:40px;color:#333"><h2>代理自检正在探路……</h2><p id=s>先打开一个无关的网站看出口，没问题才会碰 Claude。测完这个窗口会自动关掉，不用管它。</p>
 <script>
-(async()=>{const K='__K__',P='__P__',S=document.getElementById('s'),R={};
+(async()=>{const K='__K__',P='__P__',S=document.getElementById('s'),R={langs:navigator.languages};
 try{R.trace=await (await fetch('https://'+P+'/cdn-cgi/trace',{cache:'no-store'})).text()}catch(e){R.trace_err=String(e)}
 R.cands=[];try{const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'}]});
 pc.createDataChannel('x');pc.onicecandidate=e=>{if(e.candidate)R.cands.push(e.candidate.candidate)};
@@ -1308,14 +1335,14 @@ def browser_probe(o, prof, tick, then_claude):
     if o.fails: o.blocked = '快速体检有红色项，先修好' if '还没做快速体检' not in o.fails else '先做一次快速体检'; o.say(None, '浏览器实测没做', ('先做一次「快速体检」，没有红色项再测' if '还没做快速体检' in o.fails else '快速体检有红色项，先修好再测') + '（检查本身也不能用国内 IP 碰 Claude）'); return False
     if prof:
         ex = proxy_exts(os.path.join(UD, prof))
-        if ex: o.blocked = 'Chrome 有能改代理的插件'; o.say(None, 'Chrome 有能改代理的插件，没法确认 Claude 和探路网站走同一条路', '、'.join(ex[:5]) + '。先停用这些插件再测'); return False
-    host = gate_static(o, 'chrome.exe', '浏览器')
+        if ex: o.blocked = f"{BR['name']} 有能改代理的插件"; o.say(None, f"{BR['name']} 有能改代理的插件，没法确认 Claude 和探路网站走同一条路", '、'.join(ex[:5]) + '。先停用这些插件再测'); return False
+    host = gate_static(o, BR['proc'], '浏览器')
     if not host: o.blocked = '探路没通过'; return False
     real = curl_direct('https://api.ipify.org').strip()
     PROBE.update(k=secrets.token_hex(8), res=None, go=None, res2=None, host=host)
     before = chrome_windows()
     try: subprocess.Popen([CHROME] + ([f'--profile-directory={prof}'] if prof else []) + ['--new-window', f"http://127.0.0.1:{PORT[0]}/probe?k={PROBE['k']}"])
-    except Exception as e: o.say(False, '浏览器实测', f'Chrome 打不开：{e!r}'[:200]); return False
+    except Exception as e: o.say(False, '浏览器实测', f"{BR['name']} 打不开：{e!r}"[:200]); return False
     def wait(key, sec, msg):
         end = time.time() + sec
         while time.time() < end and PROBE[key] is None:
@@ -1325,10 +1352,18 @@ def browser_probe(o, prof, tick, then_claude):
         for hw in [x for x in chrome_windows() if x not in before]: ctypes.windll.user32.PostMessageW(ctypes.c_void_p(hw), 0x0010, 0, 0)
     r = wait('res', 40, '浏览器探路中：Chrome 正在打开探路网站')
     if r is None: PROBE['go'] = False; close(); o.blocked = '探路网页没打开'; o.say(None, '浏览器探路', '40 秒内没收到网页的结果（Chrome 可能没打开新窗口），再测一次'); return False
-    eip = judge_trace(o, r.get('trace'), 'Chrome ')
+    eip = judge_trace(o, r.get('trace'), BR['name'] + ' ')
     ok = bool(eip)
+    if eip:
+        try: pxip = json.loads(curl('https://ipinfo.io/json') or '{}').get('ip')
+        except Exception: pxip = None
+        if pxip and pxip != eip:
+            ok = False; o.say(False, f"{BR['name']} 的出口和代理出口一样", f"{BR['name']} 看到的是 {eip}，代理出口是 {pxip}：{BR['name']} 没走代理，或者它自带的 VPN（Edge 叫「安全网络」）在运行。先别用 {BR['name']} 上 Claude")
+        elif pxip: o.say(True, f"{BR['name']} 的出口和代理出口一样", f'都是 {eip}' + ('（说明自带 VPN 没在起作用）' if BR['name'] == 'Edge' else ''))
     ips = sorted(set(m.group(1) for c in r.get('cands') or [] for m in [re.search(r' (\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f:]{6,}) \d+ typ srflx', c, re.I)] if m))
     leak = [x for x in ips if x != eip and (x == real or not x.startswith(('10.', '192.168.', '172.')))]
+    lg = [str(x) for x in (r.get('langs') or [])]
+    if lg: o.say(None if any(x.lower().startswith('zh') for x in lg) else True, f"{BR['name']} 实际发给网站的语言是英文", ','.join(lg) + ('：网站能看到中文，建议改成英文（设置 → 语言）' if any(x.lower().startswith('zh') for x in lg) else ''))
     if r.get('webrtc_err'): o.info('WebRTC', '这个浏览器关掉了 WebRTC：' + r['webrtc_err'][:60])
     elif leak: ok = False; o.say(False, 'WebRTC 没有露出真实 IP', f"露出了 {'、'.join(leak)}" + ('（就是你的国内 IP）' if real in leak else '') + '。网站能看到你的真实 IP。打开 TUN，或给 Chrome 装「WebRTC Leak Prevent」插件')
     else: o.say(True, 'WebRTC 没有露出真实 IP', ('看到的是 ' + '、'.join(ips)) if ips else 'STUN 没返回公网地址')
@@ -1339,15 +1374,22 @@ def browser_probe(o, prof, tick, then_claude):
     if q2 is None: o.say(None, '浏览器实测', '30 秒内没收到 Claude 的结果'); return True
     tr = q2.get('trace') or ''
     loc = (re.search(r'^loc=(\w+)', tr, re.M) or [None, None])[1]; cip = (re.search(r'^ip=(\S+)', tr, re.M) or [None, None])[1]
-    if not tr: o.say(False, 'Chrome 打得开 Claude', '打不开：' + str(q2.get('trace_err', ''))[:80])
-    else: o.say(loc not in BADLOC and cip == eip, 'Chrome 打开 Claude 时，Claude 看到的是代理出口', f'Claude 看到你在 {loc}（IP {cip}）' + ('' if cip == eip else f'；和探路出口 {eip} 不一样！'))
-    o.say(bool(q2.get('google')), 'Chrome 打得开 Google', '' if q2.get('google') else '打不开')
+    if not tr: o.say(False, f"{BR['name']} 打得开 Claude", '打不开：' + str(q2.get('trace_err', ''))[:80])
+    else: o.say(loc not in BADLOC and cip == eip, f"{BR['name']} 打开 Claude 时，Claude 看到的是代理出口", f'Claude 看到你在 {loc}（IP {cip}）' + ('' if cip == eip else f'；和探路出口 {eip} 不一样！'))
+    o.say(bool(q2.get('google')), f"{BR['name']} 打得开 Google", '' if q2.get('google') else '打不开')
     return True
+
+def sel_browsers():
+    try: v = TELE.s.get('browsers')
+    except Exception: v = None
+    if isinstance(v, list) and v: return set(v)
+    return {'chrome', 'edge', 'other'}
 
 def chrome_daily(o):
     # 每天快速体检顺带查浏览器：不打开 Chrome，只读设置文件 + 看现有连接
     o.head('浏览器（Chrome）')
     if not CHROME: o.info('没找到 Chrome', '这一组只查 Chrome'); return
+    if 'chrome' not in sel_browsers(): o.info('你没选 Chrome', '你说平时不用 Chrome 上 Claude，所以没细查。偶尔也用的话，点首页下面「改选浏览器」勾上'); return
     profs, last, ls = chrome_profiles()
     prof = last or 'Default'
     o.info('查的 Chrome 用户', next((n for d, n in profs if d == prof), prof))
@@ -1371,11 +1413,13 @@ def chrome_daily(o):
         else: o.say(True, 'Chrome 和上次实测通过时一样', f'版本 {now["ver"]}，插件 {len(now["ext"])} 个')
 
 SUF = ('google.com', 'googleapis.com', 'gstatic.com', 'youtube.com', 'ytimg.com', 'googlevideo.com', 'claude.ai', 'claude.com', 'anthropic.com', 'claudeusercontent.com')
+BR = {'name': 'Chrome', 'proc': 'chrome.exe'}
+
 def chrome_windows():
     # 当前所有 Chrome 主窗口（有标题、看得见的）
     u = ctypes.windll.user32; out = []
     pids = set()
-    for line in run(['tasklist', '/FI', 'IMAGENAME eq chrome.exe', '/FO', 'CSV', '/NH'], 20, 'mbcs').splitlines():
+    for line in run(['tasklist', '/FI', f"IMAGENAME eq {BR['proc']}", '/FO', 'CSV', '/NH'], 20, 'mbcs').splitlines():
         f = line.strip('"').split('","')
         if len(f) > 1 and f[1].isdigit(): pids.add(int(f[1]))
     if not pids: return out
@@ -1389,24 +1433,46 @@ def chrome_windows():
     u.EnumWindows(CB(cb), 0)
     return out
 
+def browser_multi(o, items, names, ls, tick, qfails=None):
+    blocked = ''
+    for i, (prof, pname) in enumerate(zip(items, names)):
+        browser_test(o, prof, pname, ls, tick, qfails)
+        blocked = blocked or o.blocked; o.blocked = ''
+    o.blocked = blocked
+
 def browser_test(o, prof, pname, ls, tick, qfails=None):
-    o.head('浏览器实测')
+    # prof 以 edge: 开头就测 Edge（目前只能实测 Chrome 和 Edge）
+    global CHROME, UD
+    edge = str(prof or '').startswith('edge:')
+    if not edge: return _browser_test(o, prof, pname, ls, tick, qfails)
+    c0, u0 = CHROME, UD
+    CHROME, UD = EDGE, EDGE_UD
+    BR.update(name='Edge', proc='msedge.exe')
+    try:
+        try: ls = json.load(open(os.path.join(EDGE_UD, 'Local State'), encoding='utf-8'))
+        except Exception: ls = {}
+        return _browser_test(o, prof[5:] or None, pname, ls, tick, qfails)
+    finally:
+        CHROME, UD = c0, u0; BR.update(name='Chrome', proc='chrome.exe')
+
+def _browser_test(o, prof, pname, ls, tick, qfails=None):
+    o.head(f"浏览器实测（{BR['name']}）")
     if not CHROME:
-        o.say(False, '浏览器实测', '没找到 Chrome（只认 Chrome），实测没做。装好 Chrome 再测'); return
+        o.say(False, '浏览器实测', f"没找到 {BR['name']}，实测没做"); return
     try: get('/configs')
     except Exception:
         v = find_v2rayn()
         if not v: o.say(False, '浏览器实测', 'Clash 控制接口连不上，先点「快速体检」看原因'); return
         VPROXY[0] = f"http://127.0.0.1:{v['port']}" if v['port'] else None
-        o.info('用的 Chrome 用户', pname or '默认'); o.info('代理软件', 'v2rayN（读不到连接列表，改用网页检测）')
+        o.info(f"用的 {BR['name']} 用户", pname or '默认'); o.info('代理软件', 'v2rayN（读不到连接列表，改用网页检测）')
         if prof: chrome_settings(o, prof, ls)
         MODE[0] = 'v2rayn'; V2[0] = v
         o.fails[:0] = list(qfails or [])
-        if browser_probe(o, prof, tick, True) and prof and not o.fails[len(qfails or []):]: save_snap(prof)
+        if browser_probe(o, prof, tick, True) and prof and BR['name'] == 'Chrome' and not o.fails[len(qfails or []):]: save_snap(prof)
         del o.fails[:len(qfails or [])]
         return
     MODE[0] = 'clash'; VPROXY[0] = None
-    o.info('用的 Chrome 用户', pname or '默认')
+    o.info(f"用的 {BR['name']} 用户", pname or '默认')
     if prof: chrome_settings(o, prof, ls)
     n0 = len(qfails or []); o.fails[:0] = list(qfails or [])
     passed = browser_probe(o, prof, tick, False)
@@ -1436,13 +1502,13 @@ def browser_test(o, prof, pname, ls, tick, qfails=None):
     if not seen: o.say(None, '浏览器实测', '一条相关连接都没看到，可能网页没打开，再测一次')
     else: o.say(not bad, '打开 Google/Claude 时 0 条直连', f'共 {len(seen)} 条（TCP {nt}、UDP {len(seen)-nt}），走 {sorted(set(v[2] for v in seen.values()))}' + (f'；直连/没命中规则 {len(bad)} 条！' if bad else ''))
     for v in bad[:15]: o.say(None, '  有问题的连接', str(v))
-    if seen and not bad: save_snap(prof)
+    if seen and not bad and BR['name'] == 'Chrome': save_snap(prof)
     new = [h for h in chrome_windows() if h not in before]
     for h in new: ctypes.windll.user32.PostMessageW(ctypes.c_void_p(h), 0x0010, 0, 0)   # WM_CLOSE，和点右上角 × 一样
-    if not new: o.info('测试打开的网页', '没认出单独的新窗口（可能开在了你原来的 Chrome 里），没有自动关，可以手动关掉这几个标签页')
+    if not new: o.info('测试打开的网页', f"没认出单独的新窗口（可能开在了你原来的 {BR['name']} 里），没有自动关，可以手动关掉这几个标签页")
     if new:
         time.sleep(3); now = chrome_windows(); left = [h for h in new if h in now]; kept = sum(1 for h in before if h in now)
-        o.info('测试打开的 Chrome 窗口', ('已自动关掉' if not left else f'还有 {len(left)} 个没关掉，可以手动关（不影响结果）') + (f'；原来开着的 {kept} 个 Chrome 窗口没动' if before else ''))
+        o.info(f"测试打开的 {BR['name']} 窗口", ('已自动关掉' if not left else f'还有 {len(left)} 个没关掉，可以手动关（不影响结果）') + (f"；原来开着的 {kept} 个 {BR['name']} 窗口没动" if before else ''))
 
 # ---------------- 深度检查 / 断网开关（管理员） ----------------
 KNOWN_CERTS = [(r'Array ?Networks', '学校/公司 VPN（Array Networks）'), (r'EagleCloud', '亿格云（公司办公网软件）'), (r'Ruijie', '锐捷（校园网/公司网认证软件）'), (r'XunYou', '迅游加速器'), (r'AddTrust', '老的正规根证书（已停用）'),
@@ -1829,11 +1895,17 @@ class Api:
         self.res, self.busy, self.status, self.ver = {}, None, '', 0
         self.busy2, self.status2 = None, ''   # 查 IP 单独一条线
         self.profs, self.last, self.ls = chrome_profiles()
+        self.profs = [(d, 'Chrome · ' + n) for d, n in self.profs] + (edge_profiles() if EDGE else [])
         self.lock = threading.Lock()
     def info(self):
-        return {'version': VERSION, 'chrome': bool(CHROME), 'last': self.last,
+        return {'version': VERSION, 'chrome': bool(CHROME), 'edge': bool(EDGE), 'browsers': TELE.s.get('browsers'), 'last': self.last,
                 'profiles': [{'dir': d, 'name': n} for d, n in self.profs],
                 'consent': TELE.s.get('consent'), 'cid': TELE.s.get('cid', '')}
+    def set_browsers(self, lst):
+        v = [x for x in (lst or []) if x in ('chrome', 'edge', 'other')]
+        if not v: return False
+        TELE.s['browsers'] = v; _wj(SET_F, TELE.s); TELE.track('click', 'browsers_' + '_'.join(v))
+        return True
     def settings(self, consent, cid=''):
         TELE.s['consent'] = bool(consent); TELE.s['cid'] = str(cid or '').strip()[:40]; _wj(SET_F, TELE.s)
         if consent: TELE.track('click', 'consent_yes'); TELE.track('open', 'app')
@@ -1916,10 +1988,12 @@ class Api:
         if key == 'ipme': fn, args = ip_me, (self.res.get('quick'),)
         if key == 'ipq': fn, args = ip_query, (str(prof or '')[:400],)
         if key == 'browser':
-            if not CHROME: return False
-            pname = next((n for d, n in self.profs if d == prof), '默认')
+            items = [str(x)[:80] for x in prof] if isinstance(prof, list) else [prof]
+            items = [x for x in items if (EDGE if str(x or '').startswith('edge:') else CHROME)][:2]
+            if not items: return False
+            names = [next((n for d, n in self.profs if d == x), 'Edge' if str(x or '').startswith('edge:') else '默认') for x in items]
             qr = self.res.get('quick') or {}
-            fn, args = browser_test, (prof, pname, self.ls, self.tick, list(qr.get('fails') or []) if qr.get('done') else ['还没做快速体检'])
+            fn, args = browser_multi, (items, names, self.ls, self.tick, list(qr.get('fails') or []) if qr.get('done') else ['还没做快速体检'])
         TELE.track('start', key); t0 = time.time()
         if ip:
             n = len([x for x in re.split(r'[\s,，;；、]+', str(prof or '')) if x]) if key == 'ipq' else 1
@@ -2116,7 +2190,7 @@ def serve(api):
                 return self.send(200, b'{}')
             if self.headers.get('X-Token') != TOKEN: return self.send(403, b'{}')
             m = self.path.strip('/').split('/')[-1]
-            if m not in ('info', 'start', 'poll', 'export', 'settings', 'click', 'feedback', 'send_report', 'help_me', 'help_preview', 'ban_report', 'ban_send', 'open_url', 'ip_parse'): return self.send(404, b'{}')
+            if m not in ('info', 'start', 'poll', 'export', 'settings', 'set_browsers', 'click', 'feedback', 'send_report', 'help_me', 'help_preview', 'ban_report', 'ban_send', 'open_url', 'ip_parse'): return self.send(404, b'{}')
             n = int(self.headers.get('Content-Length') or 0)
             args = json.loads(self.rfile.read(n) or b'[]') if n else []
             LAST_SEEN[0] = time.time()
