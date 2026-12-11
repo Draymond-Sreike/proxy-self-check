@@ -213,7 +213,7 @@ async function start(k){
     const rows=kinds.map(([k,t])=>{const ps=info.profiles.filter(p=>k==='edge'?p.dir.startsWith('edge:'):!p.dir.startsWith('edge:'));
       const opts=ps.length?ps.map(p=>`<option value="${esc(p.dir)}" ${p.dir===info.last?'selected':''}>${esc(p.name.replace(/^(Chrome|Edge) · /,''))}${p.dir===info.last?'（上次用的）':''}</option>`).join(''):`<option value="${k==='edge'?'edge:Default':''}">默认</option>`;
       return `<label style="display:flex;gap:8px;align-items:center;justify-content:flex-start;text-align:left;margin:8px 0 4px"><input type="checkbox" class="bt" style="width:16px;height:16px;flex:none;margin:0" value="${k}" checked>${t}，用这个用户：</label><select id="p_${k}">${opts}</select>`}).join('');
-    if(!await form('浏览器实测',`<p style="margin:0 0 10px;color:#444">会用勾选的浏览器先探路、再自动打开几个网页，每个最长 90 秒，测完自动关掉。<br><span style="color:#888;font-size:12px">目前只能实测 Chrome 和 Edge。你平时用别的浏览器上 Claude 的话，请点「请人帮我看」联系我们，配合测试后会更新软件。</span></p>`+rows,'开始'))return;
+    if(!await form('浏览器实测',`<p style="margin:0 0 10px;color:#444">会用勾选的浏览器先探路、再自动打开几个网页，每个浏览器大约 2 分钟，测完自动关掉测试窗口。<br><span style="color:#888;font-size:12px">目前只能实测 Chrome 和 Edge。你平时用别的浏览器上 Claude 的话，请点「请人帮我看」联系我们，配合测试后会更新软件。</span></p>`+rows,'开始'))return;
     const pick=[...document.querySelectorAll('.bt')].filter(x=>x.checked).map(x=>$('p_'+x.value).value||(x.value==='edge'?'edge:Default':null));
     if(!pick.length)return;
     api.start('browser',pick);return}
