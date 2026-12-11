@@ -4,7 +4,7 @@
 import hashlib, os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v4.4.2'
+VERSION = 'v4.4.3'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 BROWSER_SECONDS = 90       # 浏览器实测最长秒数；5 个网站都出现后再看 20 秒就提前结束
 NOWIN = 0x08000000         # 子进程不弹黑窗口
@@ -817,6 +817,7 @@ def net_part(o):
     o.info('国内网站看到的是本地 IP（正常）', curl_direct('https://myip.ipip.net')[:60])
     v6 = curl_direct('https://api64.ipify.org')
     o.say(':' not in v6, '没有暴露本地 IPv6', v6 or '（无返回）')
+    v6_check(o)
     if exit_ip: ip_type(o, exit_ip)
     if exit_ip: tz_check(o, exit_ip)
 
@@ -1016,8 +1017,8 @@ def lang_check(o, name, ls, pref):
     if not L: o.info(f'{name} 语言', '读不到，跟着 Windows 系统语言'); return
     zh = [x for x in L if x.lower().startswith('zh')]
     how = f'在 {name} 设置 → 语言，把 English (United States) 移到最上面，删掉中文'
-    if L[0].lower().startswith('zh'): o.say(None, f'{name} 语言是英文', f'现在是 {",".join(L)}，网站能看到你优先用中文。建议{how}')
-    elif zh: o.say(None, f'{name} 语言是英文', f'现在是 {",".join(L)}，列表里还有中文，网站也能看到。建议在 {name} 设置 → 语言里删掉中文')
+    if L[0].lower().startswith('zh'): o.say(None, f'{name} 语言是中文', f'现在是 {",".join(L)}，网站能看到你优先用中文。建议{how}')
+    elif zh: o.say(None, f'{name} 语言里还有中文', f'现在是 {",".join(L)}，列表里还有中文，网站也能看到。建议在 {name} 设置 → 语言里删掉中文')
     else: o.say(True, f'{name} 语言是英文', ','.join(L))
 
 def chrome_settings(o, prof, ls):
@@ -1350,8 +1351,8 @@ def browser_probe(o, prof, tick, then_claude):
         return PROBE[key]
     def close():
         for hw in [x for x in chrome_windows() if x not in before]: ctypes.windll.user32.PostMessageW(ctypes.c_void_p(hw), 0x0010, 0, 0)
-    r = wait('res', 40, '浏览器探路中：Chrome 正在打开探路网站')
-    if r is None: PROBE['go'] = False; close(); o.blocked = '探路网页没打开'; o.say(None, '浏览器探路', '40 秒内没收到网页的结果（Chrome 可能没打开新窗口），再测一次'); return False
+    r = wait('res', 40, f"浏览器探路中：{BR['name']} 正在打开探路网站")
+    if r is None: PROBE['go'] = False; close(); o.blocked = '探路网页没打开'; o.say(None, '浏览器探路', f"40 秒内没收到网页的结果（{BR['name']} 可能没打开新窗口），再测一次"); return False
     eip = judge_trace(o, r.get('trace'), BR['name'] + ' ')
     ok = bool(eip)
     if eip:
@@ -1363,14 +1364,14 @@ def browser_probe(o, prof, tick, then_claude):
     ips = sorted(set(m.group(1) for c in r.get('cands') or [] for m in [re.search(r' (\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f:]{6,}) \d+ typ srflx', c, re.I)] if m))
     leak = [x for x in ips if x != eip and (x == real or not x.startswith(('10.', '192.168.', '172.')))]
     lg = [str(x) for x in (r.get('langs') or [])]
-    if lg: o.say(None if any(x.lower().startswith('zh') for x in lg) else True, f"{BR['name']} 实际发给网站的语言是英文", ','.join(lg) + ('：网站能看到中文，建议改成英文（设置 → 语言）' if any(x.lower().startswith('zh') for x in lg) else ''))
+    if lg: o.say(None if any(x.lower().startswith('zh') for x in lg) else True, f"{BR['name']} 实际发给网站的语言" + ('里有中文' if any(x.lower().startswith('zh') for x in lg) else '是英文'), ','.join(lg) + ('：网站能看到中文，建议改成英文（设置 → 语言）' if any(x.lower().startswith('zh') for x in lg) else ''))
     if r.get('webrtc_err'): o.info('WebRTC', '这个浏览器关掉了 WebRTC：' + r['webrtc_err'][:60])
     elif leak: ok = False; o.say(False, 'WebRTC 没有露出真实 IP', f"露出了 {'、'.join(leak)}" + ('（就是你的国内 IP）' if real in leak else '') + '。网站能看到你的真实 IP。打开 TUN，或给 Chrome 装「WebRTC Leak Prevent」插件')
     else: o.say(True, 'WebRTC 没有露出真实 IP', ('看到的是 ' + '、'.join(ips)) if ips else 'STUN 没返回公网地址')
     PROBE['go'] = bool(ok and then_claude)
     if not ok: close(); o.blocked = '探路没通过'; o.say(None, '没有打开 Claude', '探路没通过，所以没做真实测试'); return False
     if not then_claude: time.sleep(1); close(); return True
-    q2 = wait('res2', 30, '探路通过，正在用 Chrome 打开 Claude'); close()
+    q2 = wait('res2', 30, f"探路通过，正在用 {BR['name']} 打开 Claude"); close()
     if q2 is None: o.say(None, '浏览器实测', '30 秒内没收到 Claude 的结果'); return True
     tr = q2.get('trace') or ''
     loc = (re.search(r'^loc=(\w+)', tr, re.M) or [None, None])[1]; cip = (re.search(r'^ip=(\S+)', tr, re.M) or [None, None])[1]
@@ -1384,6 +1385,46 @@ def sel_browsers():
     except Exception: v = None
     if isinstance(v, list) and v: return set(v)
     return {'chrome', 'edge', 'other'}
+
+V6_PS = r"""
+$dc = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters' -EA SilentlyContinue).DisabledComponents
+$ad = @{}; Get-NetAdapter -IncludeHidden -EA SilentlyContinue | ForEach-Object { $ad[$_.Name] = @($_.InterfaceDescription, [string]$_.Status) }
+$b = Get-NetAdapterBinding -ComponentID ms_tcpip6 -EA SilentlyContinue | ForEach-Object { @{n=$_.Name; on=[bool]$_.Enabled; d=$ad[$_.Name][0]; st=$ad[$_.Name][1]} }
+$g = Get-NetIPAddress -AddressFamily IPv6 -EA SilentlyContinue | Where-Object { $_.IPAddress -match '^[23]' } | ForEach-Object { @{n=$_.InterfaceAlias; ip=$_.IPAddress} }
+$r = Get-NetRoute -AddressFamily IPv6 -DestinationPrefix '::/0' -EA SilentlyContinue | ForEach-Object { $_.InterfaceAlias }
+@{dc=$dc; b=@($b); g=@($g); r=@($r)} | ConvertTo-Json -Depth 4 -Compress
+"""
+V6_SKIP = ('meta tunnel', 'mihomo', 'clash', 'wintun', 'loopback')
+
+def v6_check(o):
+    # IPv6 关干净没有：① 不走代理直接用 IPv6 地址连 Cloudflare（只连 Cloudflare，不碰 Claude）② 网卡上的 IPv6 开关、公网地址、网关
+    t = run(['curl.exe', '-s', '-6', '--noproxy', '*', '--max-time', '8', 'https://[2606:4700:4700::1111]/cdn-cgi/trace'], 15)
+    ip6 = (re.search(r'^ip=(\S+)', t, re.M) or [None, None])[1]
+    loc = (re.search(r'^loc=(\S+)', t, re.M) or [None, ''])[1]
+    if ip6 and ':' in ip6:
+        o.say(False, '不走代理时 IPv6 能直接连出去', f'连出去了：网站看到你的 IPv6 地址 {ip6[:12]}…（{loc}）。这是国内运营商给的地址，会绕过代理暴露真实位置。先按下面的步骤关掉 IPv6，再体检')
+    else: o.say(True, '不走代理时 IPv6 连不出去', '直接用 IPv6 连 Cloudflare 连不上')
+    try: j = json.loads(ps(V6_PS, 40) or '{}')
+    except Exception: j = {}
+    if not j: o.info('网卡的 IPv6 开关', '读不到'); return
+    try: dc = int(j.get('dc') or 0)
+    except Exception: dc = 0
+    if dc & 0xFF == 0xFF: o.say(True, '正在用的网卡都关了 IPv6', '系统里整体关掉了 IPv6（DisabledComponents）'); return
+    skip = lambda n, d: any(x in f'{n} {d}'.lower() for x in V6_SKIP)
+    gl, rt = {}, set(x for x in (j.get('r') or []) if x)
+    for x in j.get('g') or []: gl.setdefault(x.get('n'), []).append(x.get('ip'))
+    on = [x for x in (j.get('b') or []) if x.get('on') and not skip(x.get('n', ''), x.get('d') or '')]
+    up = [x for x in on if str(x.get('st')) == 'Up']
+    idle = [x for x in on if str(x.get('st')) != 'Up']
+    how = ('关法：按 Win+R，输入 ncpa.cpl 回车 → 右键这个网卡 → 属性 → 取消勾选「Internet 协议版本 6 (TCP/IPv6)」→ 确定。'
+           '注意：以后插新设备（比如手机 USB 上网、新网卡），Windows 会新建网卡并默认打开 IPv6，记得再体检一次')
+    nm = lambda x: f"{x.get('n')}（{x.get('d') or '?'}）"
+    if up:
+        bad = [x for x in up if gl.get(x.get('n')) or x.get('n') in rt]
+        lst = '、'.join(nm(x) + ('：有公网 IPv6 地址' + ('和网关' if x.get('n') in rt else '') if x in bad else '') for x in up)
+        o.say(None, '正在用的网卡还开着 IPv6', f'这些正在用的网卡还开着 IPv6：{lst}。{how}')
+    else: o.say(True, '正在用的网卡都关了 IPv6', '')
+    if idle: o.info('没在用的网卡还开着 IPv6', '、'.join(nm(x) for x in idle) + '。现在没连网，不影响；以后用到它们时也建议关掉')
 
 def chrome_daily(o):
     # 每天快速体检顺带查浏览器：不打开 Chrome，只读设置文件 + 看现有连接
@@ -2047,7 +2088,7 @@ class Api:
         out = [(st('能打开 Google'), 'Google 能打开' if st('能打开 Google') else 'Google 打不开'),
                (st('能打开 Claude'), (f'Claude 能打开（看到你在 {loc}）' if loc else 'Claude 能打开') if st('能打开 Claude') else 'Claude 没测' if cl.startswith('没测') else 'Claude 打不开' + (f'（看到你在 {loc}）' if loc else '')),
                (st('出口 IP 在海外'), f'出口 IP：{ex[0]} {ex[1]}' if len(ex) >= 2 else '出口 IP'),
-               (all_ok('DNS 都交给了 Clash（198.18 开头的假地址）', 'UDP 去 Google/Claude 没有走直连', 'Claude 的 UDP 没有走直连', '没有暴露本地 IPv6'), '没有漏到国内'),
+               (all_ok('DNS 都交给了 Clash（198.18 开头的假地址）', 'UDP 去 Google/Claude 没有走直连', 'Claude 的 UDP 没有走直连', '没有暴露本地 IPv6', '不走代理时 IPv6 连不出去', '不走代理时 IPv6 能直接连出去'), '没有漏到国内'),
                (st('防火墙默认拦截出站（断网开关在工作）'), '断网开关在工作')]
         if any(n in L for n in ('Chrome 没开「安全 DNS」', '没有能改代理的 Chrome 插件')):
             names = ('Chrome 没开「安全 DNS」', '没有能改代理的 Chrome 插件', '现在去 Google/Claude 的连接没有直连', 'Chrome 和上次实测通过时一样')
@@ -2060,7 +2101,7 @@ class Api:
         ('ip', '出口 IP', ('出口 IP',), None),
         ('dns', 'DNS 有没有漏', ('DNS 泄露测试网站',), ('DNS 都交给了 Clash（198.18 开头的假地址）',)),
         ('udp', 'UDP 有没有漏', None, ('UDP 去 Google/Claude 没有走直连', 'Claude 的 UDP 没有走直连')),
-        ('v6', 'IPv6', None, ('没有暴露本地 IPv6',)),
+        ('v6', 'IPv6', None, ('没有暴露本地 IPv6', '不走代理时 IPv6 连不出去', '不走代理时 IPv6 能直接连出去', '正在用的网卡都关了 IPv6', '正在用的网卡还开着 IPv6')),
         ('tz', '电脑时区', None, ('电脑时区和出口 IP 一致',)),
         ('clash', '代理软件和规则', ('Clash', '规则', '策略组', '规则更新', 'v2rayN', 'v2rayN 规则'), None),
         ('guard', '断网开关', ('断网开关（简单看）',), None),
@@ -2075,7 +2116,7 @@ class Api:
         for kind, a, b in q['lines']:
             if kind == 'head': head = a; continue
             for k, _, heads, names in self.DAILY:
-                if (names and a in names) or (heads and head in heads and not (k == 'ip' and a in ('没有暴露本地 IPv6', '电脑时区和出口 IP 一致'))):
+                if (names and a in names) or (heads and head in heads and not (k == 'ip' and a in ('没有暴露本地 IPv6', '不走代理时 IPv6 连不出去', '正在用的网卡都关了 IPv6', '不走代理时 IPv6 能直接连出去', '正在用的网卡还开着 IPv6', '没在用的网卡还开着 IPv6', '网卡的 IPv6 开关', '电脑时区和出口 IP 一致'))):
                     items[k].append([kind, mask(str(a)), mask(str(b))]); break
         L = {a: (kind, b) for kind, a, b in q['lines'] if kind in ('ok', 'bad', 'note')}
         out = []
@@ -2094,7 +2135,7 @@ class Api:
                     org = ' '.join(re.sub(r'^AS\d+\s*', '', ex[2] if len(ex) > 2 else '').split()[:2]).rstrip(',')
                     text = ' · '.join(x for x in (ipm, ex[1] if len(ex) > 1 else '', org) if x) or '在海外'
                 else:
-                    text = {'dns': '没漏，都交给了 Clash', 'udp': '没漏，没有走直连', 'v6': '没有暴露本地 IPv6',
+                    text = {'dns': '没漏，都交给了 Clash', 'udp': '没漏，没有走直连', 'v6': '关干净了，没有暴露',
                             'clash': '规则模式，GLOBAL 没选直连', 'tz': '一致', 'guard': '开着', 'chrome': '没发现问题', 'other': '没发现问题'}[k]
             if k == 'web' and L.get('能打开 Claude', ('', ''))[1].startswith('没测'): text = 'Claude 没测：' + L['能打开 Claude'][1][3:].split('，')[0]
             if k == 'tz' and st in ('ok', 'note'):
@@ -2123,15 +2164,15 @@ class Api:
         if blk: return {'kind': 'idle', 'text': f'「浏览器实测」没做：{blk}', 'sub': '没做的项不算通过。按上面的提示处理后，再点一次「浏览器实测」。' + sk}
         if skip: return {'kind': 'idle', 'text': f'「{"、".join(skip)}」还没做完', 'sub': '多半是 Windows「是否允许更改」没点「是」。再点一次那张卡片，弹出时点「是」；没看到就点任务栏里闪烁的盾牌图标。'}
         notes = sum(1 for k in ORDER if k in self.res for kind, _, _ in self.res[k]['lines'] if kind == 'note')
-        ns = f'有 {notes} 项黄色「注意」（比如网慢、IP 类型），不影响安全，可以看一眼。' if notes else ''
+        ns = f'有 {notes} 项黄色「注意」（比如浏览器语言、网慢、IP 类型），不影响安全，建议看一眼、能改就改。' if notes else ''
         if 'browser' not in self.res:
-            if q.get('bhint'): return {'kind': 'ok', 'text': '可以用，但建议点一次「浏览器实测」', 'sub': f'{q["bhint"]}，用你的 Chrome 真的打开一次网页确认没漏（最长 90 秒）。' + sk}
+            if q.get('bhint'): return {'kind': 'ok', 'text': '可以用，但建议点一次「浏览器实测」', 'sub': f'{q["bhint"]}，用你的浏览器真的打开一次网页确认没漏（最长 90 秒）。' + sk}
             first = '' if any(k in self.res for k in ('deep', 'guard')) else '右边还有 3 项「首次配置检查」没做，第一次用建议都做一下。'
-            if q.get('usable'): return {'kind': 'ok', 'text': '可以正常用：Google 和 Claude 都能打开，也没发现泄露', 'sub': ns + sk + (first or '每天开机查这一项就够。')}
+            if q.get('usable'): return {'kind': 'ok', 'text': '可以正常用：Google 和 Claude 都能打开，也没发现泄露' + (f'；另有 {notes} 项黄色提醒' if notes else ''), 'sub': ns + sk + (first or '每天开机查这一项就够。')}
             return {'kind': 'ok', 'text': '目前没发现会泄露的问题', 'sub': ns + sk + (first or '建议再做一次「浏览器实测」。')}
         left = [TITLE[k] for k in ('deep', 'guard') if not (self.res.get(k) or {}).get('done') or self.res[k].get('skipped') or self.res[k].get('blocked')]
-        if left: return {'kind': 'ok', 'text': '做过的几项都通过，可以正常用', 'sub': ns + sk + f'还有「{"、".join(left)}」没做，第一次用时建议也做一下。'}
-        return {'kind': 'ok', 'text': '没发现会泄露的问题，可以正常用', 'sub': (ns + sk) or '四项都做过，全部通过。'}
+        if left: return {'kind': 'ok', 'text': (f'安全检查都通过；另有 {notes} 项设置建议改一下' if notes else '做过的几项都通过，可以正常用'), 'sub': ns + sk + f'还有「{"、".join(left)}」没做，第一次用时建议也做一下。'}
+        return {'kind': 'ok', 'text': '没发现会泄露的问题，可以正常用' + (f'；另有 {notes} 项黄色提醒' if notes else ''), 'sub': (ns + sk) or '四项都做过，全部通过。'}
     def report_text(self):
         sm = self.summary()
         L = [f'代理自检报告 {VERSION}  {time.strftime("%Y-%m-%d %H:%M:%S")}  电脑名 {os.environ.get("COMPUTERNAME", "")}',
