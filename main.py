@@ -4,7 +4,7 @@
 import base64, shutil, hashlib, os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v4.6'
+VERSION = 'v4.6.1'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 DNS_SITES_MAX = 40         # DNS 泄露测试网站最多等的秒数（从开跑算起）
 SLOW_MS = 1500             # Claude（经出口）测速超过这个毫秒数算慢（12-12：平时 270–490ms，取约 3 倍）
@@ -329,7 +329,7 @@ def quick_check(o):
     if not cfg:
         v = find_v2rayn()
         if v: return v2rayn_quick(o, v)
-        o.say(False, 'Clash 没在运行', '打开 Clash Verge，等 1 分钟后再点「快速体检」（' + err + '）'); return None
+        o.say(False, 'Clash 没在运行', '打开 Clash Verge，等 1 分钟后再点「开始体检」（' + err + '）'); return None
     MODE[0] = 'clash'; VPROXY[0] = None
     # 12-12 提速：几项只读的本机检查（PowerShell）在这里就同时开跑，轮到它们时按原顺序写结果；都不联网碰 Claude
     pre = {'op': bg(other_proxies, cfg), 'guard': bg(guard_now), 'auto': bg(autostart_check), 'v6': bg(v6_check), 'api64': fut(curl_direct, 'https://api64.ipify.org'),
@@ -602,8 +602,10 @@ def chain_check(o, EXIT, home):
     elif len(nodes) > 1: o.say(False, 'Claude 最终走的是记下的住宅节点', 'Claude 的几个域名走到了不同节点：' + '、'.join(sorted(nodes)))
     elif not want: o.say(None, 'Claude 最终走的节点', f"「{next(iter(nodes))}」。还没设定住宅 IP，没法核对是不是那个节点（先做最上面的「设定住宅 IP」）")
     else:
-        n = next(iter(nodes))
-        o.say(n == want, 'Claude 最终走的是记下的住宅节点', f'「{n}」' + ('' if n == want else f'，记下的是「{want}」。可能选错了节点，换回去；换了住宅 IP 的话，用最上面的「重新设定」'))
+        n = next(iter(nodes)); CUR_NODE[0] = n
+        # 12-14 用户定：认住宅 IP，不认节点名字（订阅里改个名字很常见）。名字不一样只提醒，⑤ 用出口 IP 核对；IP 一样就自动记下新名字
+        if n == want: o.say(True, 'Claude 最终走的是记下的住宅节点', f'「{n}」')
+        else: o.say(None, 'Claude 走的住宅节点名字和记下的不一样', f'现在是「{n}」，记下的是「{want}」。只是改了名字的话没关系，以出口 IP 为准（⑤ 会核对，IP 一样就自动记下新名字）；出口 IP 也不一样才是选错了节点')
     # D2：记住选择关着，且住宅节点不在组里第一位 → 重启后会自动改选第一个
     ss = yval(ysec(vyaml(), 'profile'), 'store-selected')
     first_bad = []
@@ -664,11 +666,15 @@ def region_check(o, cc):
     if not geo or not cc: o.say(None, '系统地区（没查到）', f'系统地区 {geo or "读不到"}，出口 IP 国家 {cc or "没查到"}。等一下再体检一次'); return
     o.say(geo == cc, '系统地区和出口 IP 一致', f'系统地区 {geo}，出口 IP 在 {cc}' + ('' if geo == cc else f'。Windows 设置 → 时间和语言 → 语言和区域 → 「国家或地区」改成出口 IP 所在的国家（{cc}）'))
 
+CUR_NODE = [None]
 def g_checks(o, pip, home):
     o.head('G 出口 IP 和地区')
     if not pip: o.say(None, '出口 IP 没比对', '前面探路没通过，没查'); return
     if not home: o.say(False, '出口 IP 和记下的住宅 IP 一样', f'还没设定住宅 IP（这次 Claude 线路的出口是 {pip}）。先做最上面的「设定住宅 IP」')
     else: o.say(pip == home['ip'], '出口 IP 和记下的住宅 IP 一样', f"这次 Claude 线路的出口 {pip}，记下的是 {home['ip']}（{home.get('date', '')}）" + ('' if pip == home['ip'] else '。可能没开节点、选错了节点，或者住宅 IP 换了。确认换了 IP 的话，点最上面的「重新设定」'))
+    if home and pip == home['ip'] and CUR_NODE[0] and CUR_NODE[0] != home.get('node'):
+        old = home.get('node'); home['node'] = CUR_NODE[0]; home_save(home)
+        o.info('住宅节点改了名字，已记下新名字', f'出口 IP 还是 {pip}，节点名字从「{old}」改成「{CUR_NODE[0]}」')
     d = tz_check(o, pip) or {}
     region_check(o, (d.get('countryCode') or getattr(o, 'loc', '') or '').upper())
 
@@ -1203,6 +1209,18 @@ def judge_trace(o, tr, label):
     o.loc = loc
     return ip
 
+CLAUDE_APPS = {}
+def claude_apps():
+    # 12-14 用户定：本地程序实测只在装了 Claude 桌面版或命令行版时才出按钮。结果缓存（打开软件时后台查一次）
+    if 'desk' in CLAUDE_APPS: return CLAUDE_APPS
+    la = os.environ.get('LOCALAPPDATA', '')
+    desk = os.path.isdir(os.path.join(la, 'AnthropicClaude'))
+    if not desk:
+        try: desk = bool(ps("(Get-AppxPackage -Name Claude -EA SilentlyContinue).Name", 20).strip())   # 微软商店版
+        except Exception: desk = False
+    cli = os.path.exists(os.path.expanduser(r'~\.local\bin\claude.exe')) or os.path.exists(os.path.join(os.environ.get('APPDATA', ''), 'npm', 'claude.cmd'))
+    CLAUDE_APPS.update(desk=desk, cli=cli)
+    return CLAUDE_APPS
 def claude_code(o, tun):
     native = os.path.expanduser(r'~\.local\bin\claude.exe')
     npm = os.path.join(os.environ.get('APPDATA', ''), 'npm', 'claude.cmd')
@@ -2161,7 +2179,7 @@ def _browser_test(o, prof, pname, ls, tick, qfails=None):
     try: get('/configs')
     except Exception:
         v = find_v2rayn()
-        if not v: o.say(False, '浏览器实测', 'Clash 控制接口连不上，先点「快速体检」看原因'); return
+        if not v: o.say(False, '浏览器实测', 'Clash 控制接口连不上，先点「开始体检」看原因'); return
         VPROXY[0] = f"http://127.0.0.1:{v['port']}" if v['port'] else None
         o.info(f"用的 {BR['name']} 用户", pname or '默认'); o.info('代理软件', 'v2rayN（读不到连接列表，改用网页检测）')
         if prof: chrome_settings(o, prof, ls)
@@ -2513,7 +2531,9 @@ def local_watch(o, tick):
     cl = [v for v in seen.values() if re.search(r'claude|anthropic', v[1], re.I) or str(v[0]).lower() in ('claude.exe', 'node.exe')]
     # 12-12（通用版加了 PROCESS-NAME,Claude.exe，排在 Claude 5 个域名后面）：去 Claude 域名的连接先命中域名规则，strict 模式下不查程序名、显示为空，这是正常的，不算红。
     # 只核对「显示 claude.exe」的新连接（按开始时间，之前建好的长连接不算）：要命中程序规则或 Claude 域名规则，并且走记下的住宅节点
-    hn = (home_load() or {}).get('node')
+    try: hn = node_of(route_of('claude.ai', 'claude.exe')['chain'])   # 12-14：节点可能改了名字；上面已经核对过出口 IP 是记下的住宅 IP，按现在 Claude 走的节点比
+    except Exception: hn = None
+    hn = hn or (home_load() or {}).get('node')
     okrule = lambda rl, pl: rl == 'ProcessName' or (rl in ('DomainSuffix', 'Domain') and str(pl).lower() in CLAUDE5)
     wrong = sorted({f'{h}（{rl or "没命中规则"},{pl}，走 {ch or "?"}）' for h, rl, pl, ch in newc.values() if not okrule(rl, pl) or ch in ('DIRECT', '') or (hn and ch != hn)})
     pnh = [v for v in newc.values() if v[1] == 'ProcessName']
@@ -2522,7 +2542,7 @@ def local_watch(o, tick):
     else:   # 12-14：90 秒里没新建连接（发消息复用了之前建好的连接），就看正在用的 claude.exe 连接走的是不是住宅节点，免得这一项空着
         oldc = [v for v in seen.values() if str(v[0]).lower() == 'claude.exe']
         offc = sorted({f'{h}（走 {ch or "?"}）' for p, h, ch in oldc if ch in ('DIRECT', '') or (hn and ch != hn)})
-        if not oldc: o.say(None, 'Claude 程序的连接都按规则走住宅', '90 秒里没看到 claude.exe 的连接，这一项没法比对。可能没打开 Claude 或没发消息，可以再点一次')
+        if not oldc: o.say(None, 'Claude 程序的连接没法比对（没看到）', '90 秒里没看到 claude.exe 的连接。可能没打开 Claude 或没发消息，可以再点一次')
         elif offc: o.say(None, 'Claude 程序的连接都按规则走住宅', f'90 秒里 claude.exe 没新建连接；正在用的旧连接里有 {len(offc)} 条没走住宅节点（可能是规则生效前建的，重启 Claude 后再测一次）：' + '；'.join(offc[:8]))
         else: o.say(True, 'Claude 程序的连接都按规则走住宅', f'90 秒里 claude.exe 没新建连接，正在用的 {len(oldc)} 条连接都走 {hn or "出口"}')
     if pnh: o.info(f'Claude 程序规则已生效（看到 {len(pnh)} 条）', '、'.join(sorted({v[0] for v in pnh})[:8]))
@@ -3215,9 +3235,17 @@ class Tele:
         with self.lk:
             self.q.append({'ts': int(time.time() * 1000), 'kind': kind, 'name': name, 'detail': detail if isinstance(detail, str) else json.dumps(detail, ensure_ascii=False)})
             self.q = self.q[-2000:]; _wj(Q_F, self.q)
+    def body(self, obj):
+        return json.dumps(dict(obj, cid=self.s.get('cid', ''), did=self.s['did'], ver=VERSION), ensure_ascii=False).encode('utf-8')
     def post(self, path, obj, timeout=20):
-        data = json.dumps(dict(obj, cid=self.s.get('cid', ''), did=self.s['did'], ver=VERSION), ensure_ascii=False).encode('utf-8')
-        req = urllib.request.Request(SERVER + path, data=data, headers={'Content-Type': 'application/json', 'User-Agent': 'ProxySelfCheck'})
+        data = self.body(obj); hdr = {'Content-Type': 'application/json', 'User-Agent': 'ProxySelfCheck'}
+        cb = getattr(self, 'prog', None) if path in ('/report', '/reports') else None   # 后台发使用情况（/e）不算进去
+        if cb:   # 12-14 用户要：发送时显示已发 / 总大小和网速 → 分块上传，每发出一块回报一次字节数
+            def chunks(d=data):
+                for i in range(0, len(d), 16384):
+                    yield d[i:i + 16384]; cb(min(16384, len(d) - i))
+            hdr['Content-Length'] = str(len(data)); data = chunks()
+        req = urllib.request.Request(SERVER + path, data=data, headers=hdr)
         with urllib.request.urlopen(req, timeout=timeout) as r: return json.loads(r.read() or b'{}')
     def flush(self):
         with self.lk: batch = self.q[:200]
@@ -3344,18 +3372,28 @@ class Api:
         try: TELE.post('/feedback', {'body': mask(text)}); return {'ok': True}
         except Exception as e: return {'ok': False, 'msg': '网络不通，没发出去。等网好了再试，或者直接微信告诉帮你配置的人。'}
     def send_report(self):
-        if not any(self.res.get(k, {}).get('done') for k in ORDER): return {'ok': False, 'msg': '还没有检查结果，先做一下「快速体检」。'}
+        if not any(self.res.get(k, {}).get('done') for k in ORDER): return {'ok': False, 'msg': '还没有检查结果，先点「开始体检」做一次每天检查。'}
         TELE.track('click', 'send_report')
         try: TELE.post('/report', {'summary': self.summary().get('text', ''), 'body': self.report_text()}, 40); return {'ok': True}
         except Exception: return {'ok': False, 'msg': '网络不通，没发出去。可以点「导出报告」存到桌面，再用微信发给帮你配置的人。'}
     def help_body(self):
-        missing = [TITLE[k] for k in ORDER if k not in ('off', 'deep') and not self.res.get(k, {}).get('done')]   # 12-14 用户定：电脑安全检查不算没做
+        hip = (home_load() or {}).get('ip')   # 已经记下住宅 IP 就不算没做「设定住宅 IP」
+        missing = [TITLE[k] for k in ORDER if k not in ('off', 'deep', 'local') and not (k == 'setip' and hip) and not self.res.get(k, {}).get('done')]   # 12-14 用户定：电脑安全检查不算没做
+        missing = one_daily(missing)
         return self.report_text() + ('\n（还没做的：' + '、'.join(missing) + '）' if missing else '')
     def help_preview(self):
         # 发之前先给顾客看：摘要 + 可展开的完整内容（和真正发出去的一模一样）
-        if not any(self.res.get(k, {}).get('done') for k in ORDER) and not IP_LAST: return {'ok': False, 'msg': '还没有检查结果，先等「快速体检」做完。'}
+        if self.no_res():
+            # 12-14 用户：「一定要每次打开都体检吗？不能用上一次的吗」→ 这次还没查过，就发本机最近一次存下的报告
+            hs = hist_reports('')
+            if not hs: return {'ok': False, 'msg': '还没有检查结果。先点「开始体检」做一次每天检查（约 2 分钟）。'}
+            when, txt = hs[0]; body = mask(txt)
+            concl = next((l.strip() for l in txt.splitlines() if l.strip().startswith('结论')), '')
+            return {'ok': True, 'brief': f'用的是上次的检查（{when}），这次打开后还没重新查\n' + (concl or ''), 'text': body, 'size': len(body), 'hist': len(hs) - 1,
+                    'hist_range': (f"{hs[-1][0]} 到 {hs[1][0]}" if len(hs) > 1 else '')}
         body = self.help_body(); sm = self.summary()
         done = [TITLE[k] for k in ORDER + ['ban', 'ipme', 'ipq'] if (self.res.get(k) or {}).get('done')]   # 12-14：封号排查做过也列出来（报告里本来就有）
+        done = one_daily(done)
         brief = '结论：' + sm.get('text', '') + '\n包含：' + ('、'.join(done) or '无')
         hs = hist_reports(self.report_text())
         return {'ok': True, 'brief': brief, 'text': body, 'size': len(body), 'hist': len(hs),
@@ -3383,17 +3421,62 @@ class Api:
         # 「请人帮我看」：顾客在预览里点了「发送」才发；帮忙的人按编号在后台查
         # 12-14 用户定：默认只发这一次；顾客选「全部发」时，本机存的历史报告每份原样单独发一条（服务器每条上限 50 万字）
         TELE.track('click', 'help_me' + ('_all' if mode == 'all' else ''))
-        if not any(self.res.get(k, {}).get('done') for k in ORDER) and not IP_LAST: return {'ok': False, 'msg': '还没有检查结果，先等「快速体检」做完。'}
-        try:
-            TELE.post('/report', {'summary': '【请人帮我看】' + self.summary().get('text', ''), 'body': self.help_body()}, 40)
-        except Exception: return {'ok': False, 'msg': '网络不通，没发出去。可以点「导出报告」存到桌面，再用微信发给我们。'}
-        sent = fail = 0
-        if mode == 'all':
-            hs = hist_reports(self.report_text())
-            for i, (when, txt) in enumerate(hs):
-                try: TELE.post('/report', {'summary': f'【历史报告 {i + 1}/{len(hs)}】{when}', 'body': mask(txt)[:490000]}, 40); sent += 1
-                except Exception: fail += 1
-        return {'ok': True, 'cid': TELE.s.get('cid', ''), 'hist_sent': sent, 'hist_fail': fail}
+        old = None
+        if self.no_res():   # 这次还没查过：发最近一次存下的报告（和预览一致）
+            hs0 = hist_reports('')
+            if not hs0: return {'ok': False, 'msg': '还没有检查结果。先点「开始体检」做一次每天检查（约 2 分钟）。'}
+            old = hs0
+        # 12-14 用户报：点了「这一次 + 全部历史报告」后没反应（几十份一份份发，全部发完才回话）→ 改成后台发，界面轮询 help_status 显示「第几份 / 共几份」
+        if HSEND.get('run'): return {'ok': True, 'started': True, 'n': HSEND.get('n', 1)}
+        if old:
+            hs = old[1:] if mode == 'all' else []
+            body, summ = mask(old[0][1]), f'【请人帮我看】（上次的检查 {old[0][0]}）'
+        else:
+            hs = hist_reports(self.report_text()) if mode == 'all' else []
+            body, summ = self.help_body(), '【请人帮我看】' + self.summary().get('text', '')
+        items = [{'summary': summ, 'body': body}] + [{'summary': f'【历史报告 {i + 1}/{len(hs)}】{when}', 'body': mask(txt)[:490000]} for i, (when, txt) in enumerate(hs)]
+        # 12-14 用户定：打包发（一个请求带多份，每包不超过 2 MB）；打包失败就退回一份一份发
+        sizes = [len(json.dumps(x, ensure_ascii=False).encode('utf-8')) + 1 for x in items]
+        packs, cur, cs = [], [], 0
+        for k, z in enumerate(sizes):
+            if cur and cs + z > 2_000_000: packs.append(cur); cur, cs = [], 0
+            cur.append(k); cs += z
+        if cur: packs.append(cur)
+        total = sum(len(TELE.body({'items': [items[k] for k in pk]})) for pk in packs)
+        ends = []; acc = 0
+        for z in sizes: acc += z; ends.append(acc)
+        HSEND.clear(); HSEND.update(run=True, i=0, n=len(items), res=None, total=total, sent=0)
+        base = [0, 0]   # [这一包之前已发完的字节, 之前已发完的份数对应的 ends 偏移]
+        def addb(k):
+            HSEND['sent'] = HSEND.get('sent', 0) + k
+            HSEND['i'] = min(len(items) - 1, sum(1 for e in ends if e <= HSEND['sent'] + base[1] - base[0]))   # 按已发字节算到第几份
+        def work():
+            TELE.prog = addb; sent = fail = 0; ok0 = False
+            try:
+                for pk in packs:
+                    b0 = HSEND.get('sent', 0); base[0] = b0; base[1] = ends[pk[0] - 1] if pk[0] else 0
+                    try:
+                        TELE.post('/reports', {'items': [items[k] for k in pk]}, 120)
+                        if 0 in pk: ok0 = True
+                        sent += sum(1 for k in pk if k); HSEND['sent'] = b0 + len(TELE.body({'items': [items[k] for k in pk]}))
+                    except Exception:
+                        for k in pk:   # 退回一份一份发
+                            try: TELE.post('/report', items[k], 40); ok0 = ok0 or k == 0; sent += 1 if k else 0
+                            except Exception:
+                                if k == 0:
+                                    HSEND['res'] = {'ok': False, 'msg': '网络不通，没发出去。可以点「导出报告」存到桌面，再用微信发给我们。'}; return
+                                fail += 1
+                    HSEND['i'] = pk[-1] + 1
+                HSEND['sent'] = max(HSEND.get('sent', 0), total)
+                HSEND['res'] = {'ok': True, 'cid': TELE.s.get('cid', ''), 'hist_sent': sent, 'hist_fail': fail}
+            except Exception as e: HSEND['res'] = {'ok': False, 'msg': f'发送出错：{e}'}
+            finally: TELE.prog = None; HSEND['run'] = False
+        threading.Thread(target=work, daemon=True).start()
+        return {'ok': True, 'started': True, 'n': 1 + len(hs)}
+    def no_res(self):
+        return not any(self.res.get(k, {}).get('done') for k in ORDER) and not IP_LAST
+    def help_status(self):
+        return {'run': bool(HSEND.get('run')), 'i': HSEND.get('i', 0), 'n': HSEND.get('n', 1), 'res': HSEND.get('res'), 'sent': HSEND.get('sent', 0), 'total': HSEND.get('total', 0)}
     def ip_text(self):
         if not ip_check: return ''
         out = []
@@ -3484,6 +3567,7 @@ class Api:
         # F5：这次体检没有任何红、也没有中途停下，才出现「本地程序实测」按钮
         q, b = self.res.get('quick') or {}, self.res.get('browser') or {}
         if getattr(self, 'dbusy', False) or self.busy: return False
+        if CLAUDE_APPS and not (CLAUDE_APPS.get('desk') or CLAUDE_APPS.get('cli')): return False   # 12-14 用户定：没装桌面版也没装命令行版，只用网页版（⑥ 已测），不出按钮
         return bool(q.get('done') and b.get('done') and not q['fails'] and not b['fails'] and not q.get('stopped') and not b.get('blocked') and not q.get('skipped') and not b.get('skipped') and not q.get('missing') and not b.get('missing'))
     def start(self, key, prof=None):
         if key == 'daily':
@@ -3740,8 +3824,8 @@ class Api:
         try: T = json.load(open(TIMING_F, encoding='utf-8'))
         except Exception: T = []
         if not T: return ''
-        out = ['', '■ 最近几次检查的用时（本机记录，最多 20 次）']
-        for x in T[-20:]:
+        out = ['', '■ 最近几次检查的用时（本机记录，最近 5 次）']
+        for x in T[-5:]:
             out.append(f"  {time.strftime('%m-%d %H:%M', time.localtime(x.get('ts', 0)))} {TITLE.get(x.get('key'), x.get('key'))} 共 {x.get('secs')} 秒" + (f"（{ {'pass': '通过', 'fail': '有红', 'skip': '没做成', 'blocked': '没做', 'stop': '停下了'}.get(x.get('r'), x.get('r')) }）" if x.get('r') else ''))
         return '\n'.join(out)
     def report_text(self):
@@ -3755,19 +3839,35 @@ class Api:
             r = self.res.get(k)
             if not r: continue
             L.append(f"■ {TITLE[k]}（{r['time']}）")
+            # 12-14 用户：「一份报告要 9 千字，能精简吗」→ 一个小节全通过就压成一行（只列项目名）；有红 / 黄的小节照旧完整写（说明、细节、链接都留）
+            groups, cur = [], [None, []]
             for kind, a, b in r['lines']:
-                if kind == 'head': L.append(f'\n【{a}】')
-                elif kind == 'raw': L.append(str(a).rstrip())
-                elif kind in ('ev', 'link'): L.append(f'  {a}' + (f'：{b}' if b else ''))
-                elif kind == 'rep': L.append(f'  （细节）{a}' + (f'：{b}' if b else ''))
-                elif kind not in TAGW: continue   # card、route 等只给界面用
-                else: L.append(f'[{TAGW[kind]}] {disp(kind, a)}' + (f'：{b}' if b else ''))
-            if r.get('steps'): L.append(f"\n（用时）共 {r.get('secs')} 秒：" + '、'.join(f'{n} {s}' for n, s in r['steps']))
+                if kind == 'head': cur = [a, []]; groups.append(cur)
+                else:
+                    if not groups: groups.append(cur)
+                    cur[1].append((kind, a, b))
+            for head, its in groups:
+                full = any(kd in ('bad', 'note', 'raw') for kd, _, _ in its)
+                if head is not None: L.append(f'\n【{head}】' if full or not its else f'【{head}】')
+                if full:
+                    for kind, a, b in its:
+                        if kind == 'raw': L.append(str(a).rstrip())
+                        elif kind in ('ev', 'link'): L.append(f'  {a}' + (f'：{b}' if b else ''))
+                        elif kind == 'rep': L.append(f'  （细节）{a}' + (f'：{b}' if b else ''))
+                        elif kind in TAGW: L.append(f'[{TAGW[kind]}] {disp(kind, a)}' + (f'：{b}' if b else ''))
+                    continue
+                oks = [str(disp(kd, a)) for kd, a, b in its if kd == 'ok']
+                if oks:
+                    if head is not None: L[-1] += f'✓ 全部通过：' + '、'.join(oks)
+                    else: L.append('✓ 全部通过：' + '、'.join(oks))
+                for kind, a, b in its:
+                    if kind == 'info': L.append(f'  · {disp(kind, a)}' + (f'：{str(b)[:100]}' if b else ''))
+            if r.get('secs'): L.append(f"（用时 {r.get('secs')} 秒）")
             L.append('')
         return mask('\n'.join(L) + self.ip_text() + self.timing_text())
     def export(self):
         TELE.track('start', 'export')
-        if not self.res and not IP_LAST: return {'ok': False, 'msg': '还没有结果，先做「快速体检」。'}
+        if not self.res and not IP_LAST: return {'ok': False, 'msg': '还没有结果，先点「开始体检」做一次每天检查。'}
         fn = os.path.join(desktop(), '代理自检报告_' + time.strftime('%m%d_%H%M') + '.txt')
         try:
             open(fn, 'w', encoding='utf-8-sig').write(self.report_text())
@@ -3813,7 +3913,7 @@ def serve(api):
                 BYE[0] = time.time(); return self.send(200, b'{}')
             if self.headers.get('X-Token') != TOKEN: return self.send(403, b'{}')
             m = self.path.strip('/').split('/')[-1]
-            if m not in ('info', 'set_prof', 'start', 'poll', 'export', 'settings', 'set_browsers', 'click', 'feedback', 'send_report', 'help_me', 'help_preview', 'ban_report', 'ban_send', 'open_url', 'ip_parse', 'retry_site', 'rep_info', 'rep_open', 'rep_pick'): return self.send(404, b'{}')
+            if m not in ('info', 'set_prof', 'start', 'poll', 'export', 'settings', 'set_browsers', 'click', 'feedback', 'send_report', 'help_me', 'help_status', 'help_preview', 'ban_report', 'ban_send', 'open_url', 'ip_parse', 'retry_site', 'rep_info', 'rep_open', 'rep_pick'): return self.send(404, b'{}')
             n = int(self.headers.get('Content-Length') or 0)
             args = json.loads(self.rfile.read(n) or b'[]') if n else []
             LAST_SEEN[0] = time.time()
@@ -3832,11 +3932,12 @@ def win_size():
     try:
         r = (ctypes.c_long * 4)(); ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(r), 0)   # SPI_GETWORKAREA
         w, h = r[2] - r[0], r[3] - r[1]
-        return f'--window-size={max(860, min(1120, w - 80))},{max(600, min(780, h - 60))}'   # 12-14 用户定：默认开大一点（原来 960x780）
+        return f'--window-size={max(860, min(1120, w - 80))},{max(600, min(WIN_H, h - 40))}'   # 12-14 用户定：默认开大一点（原来 960x780）
     except Exception: return '--window-size=900,640'
 
 WIN_V = 2   # 12-14：默认窗口改大了。Edge 会记住上次的窗口大小（不管 --window-size），升级后第一次打开清掉一次旧记录，之后用户自己拖的大小照样记住
-MIN_WIN_H = 620   # 12-14：Edge 记的窗口太矮（比如以前的 648 还不止，更矮的）就不用；刚好放下内容的高度由页面 fitWin 自己调
+WIN_H = 700   # 12-14 用户定：窗口固定一个大小（按最高的「每天检查」结果页放得下定，首页下面会留一点空），每次打开都一样；屏幕太矮才按屏幕缩
+MIN_WIN_H = 620
 
 def _short_win(pl, need=MIN_WIN_H):
     # Edge 记下的窗口里有没有太矮的（而且那块屏幕放得下更高的）
@@ -3854,11 +3955,20 @@ def reset_win_once(prof):
         if os.path.exists(f):
             d = json.load(open(f, encoding='utf-8'))
             b = d.get('browser') if isinstance(d.get('browser'), dict) else {}
-            if b.get('app_window_placement') is not None and (old or _short_win(b['app_window_placement'])):
+            if b.get('app_window_placement') is not None:   # 12-14 用户定：固定大小，每次都清掉 Edge 记的窗口大小
                 b.pop('app_window_placement', None)
                 json.dump(d, open(f, 'w', encoding='utf-8'), ensure_ascii=False)
         if old: TELE.s['win_v'] = WIN_V; _wj(SET_F, TELE.s)
     except Exception: pass
+
+HSEND = {}
+def one_daily(names):
+    # 12-14 用户：「为什么这个要分开提示？」每天检查对用户是一个按钮，「网络」「Chrome」两段合成一项
+    out = []
+    for n in names:
+        n = '每天检查' if n in (TITLE['quick'], TITLE['browser']) else n
+        if n not in out: out.append(n)
+    return out
 
 def single_instance():
     # 已经有一个在跑：窗口还开着（或正在启动）就提示一下；窗口关了但程序还没退，就重新打开它的窗口
@@ -3872,14 +3982,37 @@ def single_instance():
         if ctypes.get_last_error() != 183: return
     try: j = json.load(open(RUNF, encoding='utf-8'))
     except Exception: j = {}
-    if j.get('url') and time.time() - float(j.get('seen') or 0) > 15 and EDGE:
+    # 12-14 用户报：窗口没了（关掉了 / 没弹出来），程序还在，双击只提示「已经打开了」，找不到窗口。
+    # 改成看窗口本身：有窗口就把它拉到最前面；等几秒还没有窗口就重新打开
+    for _ in range(16 if EDGE else 0):
+        w = find_win()
+        if w:
+            u = ctypes.windll.user32
+            if u.IsIconic(w): u.ShowWindow(w, 9)
+            u.SetForegroundWindow(w); sys.exit(0)
+        time.sleep(0.5)
+    if j.get('url') and EDGE:
         subprocess.Popen([EDGE, f"--app={j['url']}", f"--user-data-dir={j.get('prof')}", win_size(), '--no-first-run', '--no-default-browser-check', '--disable-sync', '--disable-extensions'])
-    elif j.get('url') and time.time() - float(j.get('seen') or 0) > 15:   # 12-14：没有 Edge 时用默认浏览器重新打开页面（原来只弹「已经打开了」，页面关了用户找不到）
+    elif j.get('url'):   # 没有 Edge：用默认浏览器重新打开页面
         try: os.startfile(j['url'])
         except Exception: pass
     else:
         ctypes.windll.user32.MessageBoxW(None, '「代理自检」已经打开了（刚打开时要等十几秒窗口才出来）。\n请在任务栏里找它，不用再双击。', '代理自检', 0x40)
     sys.exit(0)
+
+def find_win():
+    # 找「代理自检」的 Edge 窗口（标题就是网页标题）
+    u = ctypes.windll.user32; found = []
+    buf = ctypes.create_unicode_buffer(256); cls = ctypes.create_unicode_buffer(64)
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    def cb(h, _):
+        if u.IsWindowVisible(h) or u.IsIconic(h):
+            u.GetWindowTextW(h, buf, 256); u.GetClassNameW(h, cls, 64)
+            if buf.value == '代理自检' and cls.value.startswith('Chrome_WidgetWin'): found.append(h); return False
+        return True
+    try: u.EnumWindows(cb, 0)
+    except Exception: pass
+    return found[0] if found else None
 def save_run(url, prof):
     try:
         os.makedirs(os.path.dirname(RUNF), exist_ok=True)
@@ -3890,6 +4023,7 @@ if __name__ == '__main__':
     single_instance()
     rep_migrate()
     ui_api = Api()
+    threading.Thread(target=claude_apps, daemon=True).start()   # 打开时后台查一次装没装 Claude 桌面版 / 命令行版
     TELE.track('open', 'app')
     port = serve(ui_api)
     url = f'http://127.0.0.1:{port}/#{TOKEN}'
