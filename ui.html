@@ -10,14 +10,14 @@ button{font:inherit}
 
 /* 两栏 */
 .wrap{flex:1;min-height:0;display:grid;grid-template-columns:1.08fr 1fr;gap:14px;padding:14px 16px 12px;overflow:hidden}
-.col{display:flex;flex-direction:column;min-height:0;overflow:auto;padding:0 2px 2px}.col::-webkit-scrollbar{width:6px}.col::-webkit-scrollbar-thumb{background:#d5d9e2;border-radius:3px}
+.col{display:flex;flex-direction:column;min-height:0;overflow:auto;padding:0 2px 2px}.col>*{flex-shrink:0}.col::-webkit-scrollbar{width:6px}.col::-webkit-scrollbar-thumb{background:#d5d9e2;border-radius:3px}
 .sect{display:flex;align-items:baseline;gap:8px;margin:12px 4px 6px;font-size:13px;font-weight:700;color:#4a5263}
 .sect:first-child{margin-top:0}.sect span{font-weight:400;font-size:12.5px;color:var(--sub)}.sect a{margin-left:auto;font-weight:400;font-size:12px;color:var(--blue);cursor:pointer}
 .list{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;flex:none}
 .row{display:flex;align-items:center;gap:11px;padding:7px 12px;cursor:pointer;transition:background .12s}
 .row+.row,.rx+.row{border-top:1px solid #f0f2f6}.row:hover{background:#f7f9fd}
 .row .ic{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;font-size:14px;flex:none;background:var(--blue2)}
-#daily .row{padding:5px 12px}#daily .row .ic{width:26px;height:26px}
+#daily .row{padding:7px 14px}#daily .row .ic{width:26px;height:26px;font-size:13px;border-radius:7px}
 .row .ic.v6{font:700 11px "Segoe UI",sans-serif;color:#6a4fd8;background:#f0ecff}
 .row .n{font-weight:600;font-size:13.5px;white-space:nowrap}.row .d{color:var(--sub);font-size:12.5px;line-height:1.4}
 .row .nb{flex:none}.row .nb2{flex:1;min-width:0}
@@ -33,21 +33,39 @@ button{font:inherit}
 .rx{background:#fafbfd;border-top:1px solid #f0f2f6;padding:2px 0 6px}.rx .it{padding-left:51px}
 .row.act .n{font-weight:500}.row.act.pri .n{color:var(--blue);font-weight:700}
 .small{display:flex;align-items:center;gap:10px;margin:10px 4px 0;font-size:12.5px;color:#4a5263}
+.sv .lk,.bar .lk,.call .lk{font-weight:500}.call .lk::after{content:" ↗";font-size:11px}
+.stps{margin:0 22px 14px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+.stps .h{font-size:12px;color:var(--sub);padding:8px 14px;background:#fafbfd;border-bottom:1px solid var(--line)}
+.stp{display:flex;align-items:center;gap:10px;padding:9px 14px;border-top:1px solid #f0f2f6;cursor:pointer;font-size:13.5px}.stp:first-of-type{border-top:0}.stp:hover{background:#f6f8fc}
+.stp i{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:11px;color:#fff;flex:none;background:#c6cbd6}
+.stp.ok i{background:var(--ok)}.stp.bad i{background:var(--bad)}.stp.note i{background:var(--note)}.stp.run i{background:#fff;border:2px solid var(--blue);border-right-color:transparent;animation:rot .9s linear infinite;width:16px;height:16px}
+.stp b{font-weight:600}.stp span{color:var(--sub);font-size:12.5px;flex:1;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.stp.bad span{color:var(--bad)}.stp.run span{color:var(--blue)}.stp em{font-style:normal;color:#b5bccb}
+.stps .grp{border:0;border-top:1px solid #f0f2f6;border-radius:0;margin:0;box-shadow:none}.stps .grp:first-of-type{border-top:0}
+.vc>.stps{margin-top:14px}
+.vc.pend .badge{background:#fff;border:4px solid var(--blue);border-right-color:transparent;animation:rot .9s linear infinite;box-shadow:none;color:transparent}
+.rt{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:14px 20px 6px 58px}
+.rt .nd{background:#f6f8fc;border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-width:92px}
+.rt .nd b{display:block;font-size:11.5px;font-weight:500;color:var(--sub);margin-bottom:2px}.rt .nd span{font-size:13.5px;font-weight:600;color:var(--ink);word-break:break-all}
+.rt .nd.ex{background:var(--okbg);border-color:#bfe6d0}.rt .nd.ex span{color:var(--ok);font-size:15px}.rt .nd.wt{background:var(--blue2);border-color:#cddcff}.rt .nd.wt span{color:var(--blue)}
+.rt .ar{color:#9aa3b5;font-size:18px;flex:none}
+.rtn{margin:2px 20px 4px 58px;font-size:12px;color:var(--sub)}
+.rtc{display:flex;flex-wrap:wrap;gap:8px;margin:8px 20px 14px 58px}.rtc span{background:var(--okbg);color:var(--ok);border-radius:999px;padding:4px 11px;font-size:12.5px;font-weight:500}
 .ev{margin:0 0 8px 58px;font-size:12px;color:var(--sub);line-height:1.65;word-break:break-all;white-space:pre-line}.ev b{font-weight:600;color:#59606e}.ev .evl{font-weight:400;font-size:12px}.small a{color:var(--blue);cursor:pointer}.lk{color:var(--blue);cursor:pointer;font-weight:600}.small a.off{color:var(--sub)}.small .sp{flex:1}.small a.red{color:#b3b9c6}.small a.red:hover{color:var(--bad)}
 
 /* 状态卡 */
-.top{position:relative;color:#fff;padding:14px 16px 12px;border-radius:16px;background:linear-gradient(135deg,#3a6df0,#5b4ff0);transition:background .5s;flex:none;box-shadow:0 8px 22px #3a5df022}
+.top{position:relative;color:#fff;padding:16px 18px 14px;border-radius:16px;background:linear-gradient(135deg,#3a6df0,#5b4ff0);transition:background .5s;flex:none;box-shadow:0 8px 22px #3a5df022}
 .top.ok{background:linear-gradient(135deg,#10a06a,#1aa2a6)}.top.bad{background:linear-gradient(135deg,#e5533d,#ef8a2b)}
 .main{display:flex;align-items:center;gap:14px}
-.ring{width:66px;height:66px;flex:none;position:relative}
+.ring{width:62px;height:62px;flex:none;position:relative}
 .ring svg{width:100%;height:100%}
 .ring .bg{fill:#ffffff22;stroke:#ffffff55;stroke-width:3}
 .ring .arc{fill:none;stroke:#fff;stroke-width:4;stroke-linecap:round;stroke-dasharray:70 220;transform-origin:50% 50%;display:none}
 .top.run .ring .arc{display:block;animation:rot 1.1s linear infinite}
 @keyframes rot{to{transform:rotate(360deg)}}
-.ring .ic{position:absolute;inset:0;display:grid;place-items:center;font-size:28px;font-weight:700}
-.txt{flex:1;min-width:0}.txt .t{font-size:16.5px;font-weight:700;line-height:1.35}.txt .s{opacity:.97;margin-top:4px;font-size:13px;line-height:1.5}
+.ring .ic{position:absolute;inset:0;display:grid;place-items:center;font-size:26px;font-weight:700}
+.txt{flex:1;min-width:0}.txt .t{font-size:16.5px;font-weight:700;line-height:1.35}.txt .s{opacity:.97;margin-top:4px;font-size:13px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .tb{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:11.5px}.tb .v{opacity:.75}.tb .sp{flex:1}
+.go2{flex:none;background:#ffffff26;color:#fff;border:none;font-weight:500!important;border-radius:99px;padding:5px 14px;font-size:12.5px;font-weight:700;cursor:pointer;margin-right:8px}.go2:hover{background:#ffffff38}
 .go{flex:none;background:#fff;color:#2f55e0;border:none;border-radius:99px;padding:6px 18px;font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 4px 12px #0002;transition:.15s}
 .top.ok .go{color:#0f8f5f}.top.bad .go{color:#d0402f}.go:hover{transform:translateY(-1px)}.go:disabled{opacity:.6;cursor:default;transform:none}
 .st{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:var(--sub)}
@@ -58,7 +76,7 @@ button{font:inherit}
 
 /* 详情（盖住整页） */
 #detail{display:none;position:fixed;inset:0;z-index:5;background:var(--bg);padding:14px 20px 10px;overflow:auto}
-.dstat{background:var(--blue2);color:#2448b8;border-radius:10px;padding:8px 12px;margin-bottom:10px;font-size:12.5px}.dstat.w{background:#fff4d6;color:#8a5a00;font-weight:600}
+.dstat{background:var(--blue2);color:#2448b8;border-radius:10px;padding:8px 12px;margin-bottom:10px;font-size:12.5px}.dstat.w{background:#fff4d6;color:#8a5a00;font-weight:600;font-size:14.5px;padding:12px 14px;border:1px solid #f5c26b}
 .dh{display:flex;align-items:center;gap:10px;margin-bottom:10px}
 .back{border:none;background:var(--card);border:1px solid var(--line);border-radius:99px;padding:4px 12px;cursor:pointer;color:var(--ink)}
 .dh .tt{font-size:16px;font-weight:700}.dh .tm{color:var(--sub);font-size:12px}.dh .sp{flex:1}
@@ -70,7 +88,110 @@ button{font:inherit}
 .grp>summary .c{margin-left:auto;font-weight:400;font-size:12px;color:var(--sub)}
 .grp>summary::after{content:"›";color:#b5bccb;font-size:16px;transition:.2s}.grp[open]>summary::after{transform:rotate(90deg)}
 .gi{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:12px;color:#fff;background:var(--ok);flex:none}
-.gi.bad{background:var(--bad)}.gi.note{background:var(--note)}.gi.info{background:#aab1c0}.gi.run{background:var(--blue)}
+.gi.bad{background:var(--bad)}.gi.note{background:var(--note)}.gi.info{background:#aab1c0}.gi.run{background:none;border:2.5px solid var(--blue);border-right-color:transparent;width:18px;height:18px;animation:rot .9s linear infinite}
+.grp>summary .c.run{color:var(--blue);font-weight:600}
+.vc{background:var(--card);border:1px solid var(--line);border-radius:16px;margin-bottom:12px;overflow:hidden;box-shadow:0 1px 2px rgba(20,30,60,.04)}
+.vc .hero{display:flex;gap:18px;align-items:center;padding:20px 22px;background:linear-gradient(120deg,var(--hb1),var(--hb2))}
+.vc.ok{--hb1:#e9f8f0;--hb2:#f6fcf9;--hc:var(--ok)}.vc.note{--hb1:#fdf3e1;--hb2:#fffaf2;--hc:var(--note)}.vc.bad{--hb1:#fde9e8;--hb2:#fff7f7;--hc:var(--bad)}.vc.na{--hb1:#eef1f6;--hb2:#f8f9fb;--hc:#8a92a3}
+.vc .badge{width:64px;height:64px;border-radius:50%;background:var(--hc);color:#fff;display:grid;place-items:center;font-size:30px;font-weight:700;flex:none;box-shadow:0 6px 16px -6px var(--hc)}
+.vc .vw{font-size:13px;font-weight:700;color:var(--hc);letter-spacing:.5px}
+.vc .ipb{font:700 28px/1.15 Consolas,'SF Mono',"Microsoft YaHei UI",sans-serif;color:var(--ink);margin:2px 0 4px;user-select:text}
+.vc .wh{color:var(--sub);font-size:13px;display:flex;align-items:center;gap:5px}
+.vc .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.vc .chip{font-size:12px;padding:3px 9px;border-radius:999px;background:#fff;border:1px solid var(--line);color:#4a5263}
+.vc .chip.s{background:var(--ok);color:#fff;border-color:var(--ok);font-weight:600}.vc .chip.w{background:var(--notebg);color:var(--note);border-color:#f3dcb2}.vc .chip.f{background:var(--badbg);color:var(--bad);border-color:#f6c7c5}
+.vc .call{margin:0 22px 12px;padding:10px 12px;border-radius:10px;font-size:12.5px;line-height:1.6;border-left:4px solid var(--note);background:var(--notebg);color:#6b4a12;user-select:text}.vc .call.f{border-color:var(--bad);background:var(--badbg);color:#7a2220}.vc .call b{font-weight:700}
+.vc .calls{padding-top:12px}
+.mxh{display:flex;align-items:center;gap:8px;margin:4px 22px 10px;font-weight:700;font-size:14px}.mxh small{font-weight:400;color:var(--sub);font-size:12px}
+.mx{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:0 18px 16px}@media (max-width:820px){.mx{grid-template-columns:repeat(3,minmax(0,1fr))}}@media (max-width:640px){.mx{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* 12-13 用户定：默认窗口（有显示缩放时约 945x675）里结论卡一屏看完：各部分压紧 */
+.vc .hero{min-height:112px!important;padding:14px 18px!important;gap:14px!important}.vc .badge{width:52px!important;height:52px!important;font-size:24px!important}
+.vc .ipb{font-size:24px!important}.vc .chips{margin-top:4px}
+.stpr{margin:10px 18px 2px!important}.sn i{width:26px!important;height:26px!important;font-size:13px!important}.sn.run i{width:20px!important;height:20px!important}.sn::before{top:12px!important}
+.sn b{margin-top:4px!important;font-size:12.5px!important}.sn span{font-size:11.5px!important}
+.vc .mxh{margin:8px 18px 6px!important}
+.tl{padding:9px 10px!important}.tl .big{font-size:15.5px!important;margin:3px 0 2px!important}.tl .cap{font-size:11.5px}
+.scs{grid-template-columns:repeat(auto-fill,minmax(44px,1fr))!important;gap:3px!important;margin:5px 0 3px!important}.sc{height:20px!important;font-size:10.5px!important;padding:0 2px!important}
+.bars{margin-top:4px!important;gap:4px!important}.bar{grid-template-columns:72px 1fr 42px!important}
+.vc .calls{padding:8px 18px 0!important}
+.scs{display:grid;grid-template-columns:repeat(auto-fill,minmax(54px,1fr));gap:4px;margin:8px 0 4px}
+.sc{position:relative;font-size:11.5px;line-height:1;height:24px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;padding:0 4px;border-radius:6px;color:#fff;background:var(--ok);cursor:pointer;white-space:nowrap;overflow:visible}
+.tl.ok .big{color:var(--ok)}.tl.bad .big{color:var(--bad)}.tl.note .big{color:var(--note)}
+.sc.r{background:var(--bad)}.sc.g{background:#c9ced8;color:#3d4554}.sc.w{background:var(--note)}
+.sc.p{background:#fff;color:#9aa3b5;border:1.5px dashed #b9c0cc;animation:breathe 1.4s ease-in-out infinite,breathet 1.4s ease-in-out infinite;animation-delay:var(--bd,0ms)}
+.sc.n{background:#fff;color:#b5bccb;border:1.5px solid #e3e7ee}
+.sc.new{animation:pop .7s ease-out both;animation-delay:var(--nd,0ms)}
+#sctip{position:fixed;z-index:60;max-width:320px;background:#1d2433;color:#fff;font-size:12px;line-height:1.5;padding:6px 9px;border-radius:7px;pointer-events:none;display:none;box-shadow:0 6px 18px #0003}
+.sc.hl{outline:2px solid #1d2433;outline-offset:1px}
+.tl{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:#fcfdff;position:relative;overflow:hidden}
+.tl::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--tc)}
+.stpr{display:flex;align-items:flex-start;margin:16px 22px 6px;gap:0}
+.sn{flex:1;display:flex;flex-direction:column;align-items:center;text-align:center;position:relative;cursor:pointer;padding:0 4px;min-width:0}
+.sn::before{content:"";position:absolute;top:15px;left:-50%;right:50%;height:3px;background:#e3e7ee;z-index:0}.sn:first-child::before{display:none}
+.sn.ok::before,.sn.note::before,.sn.bad::before,.sn.run::before{background:var(--ok)}
+.sn i{position:relative;z-index:1;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-weight:700;font-size:15px;color:#fff;background:#d5dae3;box-shadow:0 0 0 4px #fff}
+.sn.ok i{background:var(--ok)}.sn.note i{background:var(--note)}.sn.bad i{background:var(--bad)}
+.sn.run i{background:#fff;border:3px solid var(--blue);border-right-color:transparent;animation:rot .9s linear infinite;width:26px;height:26px}
+.sn b{margin-top:7px;font-size:13.5px;font-weight:600;color:var(--ink)}.sn.wait b{color:#9aa3b5}.sn.run b{color:var(--blue)}
+.sn span{font-size:12px;color:var(--sub);margin-top:2px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sn.run span{color:var(--blue)}.sn.bad span{color:var(--bad)}
+.sn.on b{text-decoration:underline;text-underline-offset:4px}.sn:hover b{color:var(--blue)}
+.spn{margin:4px 22px 0}.spn details.grp>summary{display:none}.spn details.grp{border:1px solid var(--line);border-radius:12px;margin:8px 0 4px}.spn details.grp:not([open]){display:none}
+@keyframes pulse{50%{opacity:.35}}
+.tl[data-dim]{cursor:pointer}.tl[data-dim]:hover{box-shadow:0 2px 10px -4px #2f6bff55}.dots i[data-site]{cursor:pointer}.dots i[data-site]:hover{outline:2px solid var(--blue);outline-offset:1px}
+.sv span[data-site]{cursor:pointer}.sv span[data-site]:hover{background:var(--blue2);color:var(--blue)}
+.dov{position:fixed;inset:0;background:#0f172a55;display:grid;place-items:center;z-index:50}
+.vc .wh.wlk{cursor:pointer}.vc .wh.wlk:hover{color:var(--ink)}.vc .wh .why{font-size:11px;border:1px solid var(--line);border-radius:8px;padding:0 6px;margin-left:4px;color:var(--blue);background:#fff}
+.ltb{width:100%;border-collapse:collapse;font-size:13px}.ltb th{text-align:left;color:var(--sub);font-weight:400;border-bottom:1px solid var(--line);padding:4px 6px}.ltb td{padding:6px;border-bottom:1px solid var(--line);vertical-align:top}
+.ltb .lok{color:var(--ok);font-weight:600}.ltb .lno{color:#9aa1ae}.ltb .lus{font-size:11px;color:#fff;background:var(--ok);border-radius:6px;padding:0 5px}.lnote{font-size:12px;color:var(--sub);margin-top:8px}
+.sc.rt{cursor:pointer}.sc.rt:hover{border-color:var(--ink);color:var(--ink)}.bar .v.rt{cursor:pointer;text-decoration:underline dotted}
+.mx.d3{grid-template-columns:repeat(3,minmax(0,1fr))}.mx.d1{grid-template-columns:1fr}.scs.bans{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))!important}.mx.d1 .scs{grid-template-columns:repeat(6,minmax(0,1fr))!important}.mx.d1 .sc{height:24px!important;font-size:11.5px!important}.mx.d3 .scs{grid-template-columns:repeat(4,minmax(0,1fr))!important}.mx .tl{padding-top:8px!important;padding-bottom:7px!important}.mx .big{margin:1px 0 0!important;line-height:1.3!important}.vc .hero{padding-top:11px!important;padding-bottom:11px!important}.mx{padding-bottom:10px!important}.mx.d3 .sc{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.stpr.d6 .sn b{white-space:nowrap}.chip.r{background:var(--badbg);color:var(--bad);border-color:#f3c4c2}
+.iptabs{display:flex;gap:8px;margin:0 0 10px;overflow-x:auto}.ipt{flex:1;min-width:150px;display:flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;cursor:pointer}
+.ipt i{width:22px;height:22px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-style:normal;font-weight:700;font-size:13px;background:#d5d9e2}
+.ipt.ok i{background:var(--ok)}.ipt.bad i{background:var(--bad)}.ipt.na i{background:#9aa1ae}.ipt.run i{background:none;border:3px solid #d9e2ff;border-top-color:var(--blue);animation:rot 1s linear infinite;box-sizing:border-box}
+.ipt b{font:700 13.5px Consolas,'Microsoft YaHei UI',monospace;white-space:nowrap}.ipt span{margin-left:auto;font-size:12px;color:var(--sub);white-space:nowrap}.ipt.on{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+.rtl{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;margin:6px 0 2px;font-size:12.5px}.rtl .n{background:#fff;border:1px solid var(--line);border-radius:8px;padding:2px 8px;white-space:nowrap}.rtl .n b{font-weight:500;color:var(--sub);margin-right:5px}
+.rtl .n.ex{background:var(--okbg);border-color:#bfe6d0;color:var(--ok);font-weight:600}.rtl .n.wt{color:var(--sub)}.rtl i{font-style:normal;color:#9aa1ae}.rtl em{font-style:normal;color:var(--sub);font-size:11.5px;margin-left:4px}
+#sctip{white-space:pre-line}
+.stpr.cmp{margin:8px 18px 0!important;gap:6px;flex-wrap:wrap}.stpr.cmp .sn{flex:0 1 auto;flex-direction:row;gap:5px;border:1px solid var(--line);border-radius:14px;padding:3px 10px 3px 4px;background:#fff}
+.stpr.cmp .sn::before{display:none}.stpr.cmp .sn i{width:18px!important;height:18px!important;font-size:11px!important;box-shadow:none}.stpr.cmp .sn b{font-size:12.5px}.stpr.cmp .sn span{font-size:11.5px;margin:0}.stpr.cmp .sn.on{border-color:var(--ink)}
+.dpw{display:flex;align-items:center;gap:12px;margin-top:8px;min-height:22px}.dpb{flex:0 1 520px;height:16px;border-radius:8px;background:#e3e7ee;overflow:hidden}.dpb i{display:block;height:100%;background:var(--blue);border-radius:8px;transition:width .8s}.dpt{font-size:14px;color:var(--sub);white-space:nowrap}
+.hsel{display:flex;flex-direction:column;gap:6px;margin:10px 0 0;font-size:13.5px}.hsel label{display:flex;gap:8px;align-items:flex-start;cursor:pointer;line-height:1.5}.hsel label input{margin-top:3px}
+.repl{display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden}.repl .sp{flex:1}.repl .rd{color:var(--sub);overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:260px}
+
+.skipbar{background:var(--notebg);color:#8a5a00;border-left:4px solid var(--note);border-radius:10px;padding:8px 12px;margin:0 0 10px;font-size:13px}
+.dbox{background:#fff;border-radius:16px;width:560px;max-width:92vw;max-height:82vh;overflow:auto;padding:18px 20px;box-shadow:0 20px 60px #0004;user-select:text}
+.dbox h3{margin:0 0 4px;font-size:17px;display:flex;align-items:center;gap:8px}.dbox h3 .x{margin-left:auto;cursor:pointer;color:#9aa3b5;font-size:20px;font-weight:400}
+.dbox .rl{font-size:12px;color:var(--sub);margin-bottom:10px}.dbox .dr{display:flex;gap:10px;padding:9px 0;border-top:1px solid #f0f2f6;font-size:13px}.dbox .dr .dot{margin-top:5px}
+.dbox .dr>.dot{width:9px;height:9px;border-radius:50%;background:#c6cbd6;flex:none}.dbox .dr>.dot.ok{background:var(--ok)}.dbox .dr>.dot.bad{background:var(--bad)}.dbox .dr>.dot.note{background:var(--note)}
+.dbox .from{background:#f6f7f9;border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.7;margin:4px 0 6px}.dbox .dr.hit{background:#f1f4f9;border-radius:8px;padding-left:10px;padding-right:8px;border-top-color:transparent;box-shadow:inset 3px 0 0 #1d2433;margin-bottom:4px}
+.dbox .dr .v{font-weight:600}.dbox .dr .j{font-size:12px;color:var(--sub);margin-top:2px}.dbox .dr .lk{font-size:12px;margin-left:auto;white-space:nowrap}
+.tl.wait{--tc:#eceff4}.tl.wait .big{color:#b5bccb}
+.dots i.p{background:#fff;border:1.5px dashed #b9c0cc;box-sizing:border-box}.dots i.n{background:#fff;border:1.5px solid #e3e7ee;box-sizing:border-box}
+.sv span.p{background:#fff;border:1px dashed #c9cfda;color:#9aa3b5}.sv span.n{background:#fff;border:1px solid #eceff4;color:#b5bccb}
+.tl .sv{flex-direction:column;align-items:stretch}.tl .sv span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl .cap{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.vc .hero{min-height:154px;box-sizing:border-box}.vc.pend .wh{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+@keyframes breathe{0%,100%{border-color:#d5dae3;background:#fff}50%{border-color:#7d8696;background:#d9dee6}}
+@keyframes breathet{0%,100%{color:#b5bccb}50%{color:#5f6779}}
+.dots i.p,.sv span.p,.bar.pend .tr{animation:breathe 1.4s ease-in-out infinite;animation-delay:var(--bd,0ms)}.sv span.p{animation-name:breathe,breathet}
+@keyframes pop{0%{transform:scale(.3);opacity:0}55%{transform:scale(1.3);opacity:1}100%{transform:scale(1)}}
+@keyframes flash{0%{background:#c8eed9;color:var(--ok)}100%{}}
+.dots i.new{animation:pop .7s ease-out both;animation-delay:var(--nd,0ms)}.sv span.new{animation:flash 1.6s ease-out both;animation-delay:var(--nd,0ms)}
+.tl .hl{outline:2px solid #1d2433;outline-offset:1px}.tl .sv span.hl{outline-offset:0;background:#e9edf3;color:var(--ink);font-weight:600}.tl .bar .lk.hl{outline:none;text-decoration:underline}
+.tl .pill{white-space:nowrap;flex:none}.bar.none .v,.bar.pend .v{font-size:11px}
+.lgd{margin-left:auto;display:flex;flex-wrap:wrap;gap:4px 10px;font-weight:400;font-size:11.5px;color:var(--sub)}.lgd>span{display:flex;align-items:center;gap:4px;white-space:nowrap}
+.lgd .sc{width:14px;height:12px!important;padding:0!important;border-radius:3px;cursor:default;display:inline-block;animation:none}.lgd .sc.p{animation:breathe 1.4s ease-in-out infinite}
+.tl .pill.o{background:#fff;color:#9aa3b5;border:1px solid #d5dae3}
+.bar.pend .tr{background:#fff;border:1px dashed #c9cfda;box-sizing:border-box}.bar.none .tr{background:#fff;border:1px solid #eceff4}.bar.pend .v,.bar.none .v{color:#b5bccb;font-weight:400}.tl{transition:background .4s}
+.tl.ok{--tc:var(--ok)}.tl.note{--tc:var(--note)}.tl.bad{--tc:var(--bad)}.tl.info{--tc:#b5bccb}
+.tl .tt2{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--sub)}.tl .pill{margin-left:auto;font-size:11px;font-weight:700;padding:1px 8px;border-radius:999px;color:#fff;background:var(--tc)}
+.tl .big{font-size:18px;font-weight:700;margin:6px 0 6px;color:var(--ink);word-break:break-word}.tl .cap{font-size:12px;color:var(--sub)}
+.dots{display:flex;gap:5px;flex-wrap:wrap;margin:4px 0 2px}.dots i{width:14px;height:14px;border-radius:4px;background:var(--ok)}.dots i.r{background:var(--bad)}.dots i.g{background:#d5dae3}
+.bars{display:flex;flex-direction:column;gap:6px;margin-top:6px}.bar{display:grid;grid-template-columns:90px 1fr 46px;align-items:center;gap:8px;font-size:12px;color:var(--sub)}
+.bar .tr{height:8px;border-radius:99px;background:#edf0f5;position:relative;overflow:visible}.bar .tr b{display:block;height:100%;border-radius:99px;background:var(--ok)}.bar .tr b.w{background:var(--note)}.bar .tr b.r{background:var(--bad)}
+.bar .tr .th{position:absolute;top:-3px;bottom:-3px;width:2px;background:#9aa3b5;border-radius:2px}.bar .v{text-align:right;font-weight:700;color:var(--ink)}
+.sv{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}.sv span{font-size:11px;padding:2px 7px;border-radius:6px;background:#f0f3f8;color:#4a5263}.sv span.x{background:var(--badbg);color:var(--bad)}
+.vfoot{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 22px 16px;border-top:1px dashed var(--line);font-size:12px;color:var(--sub)}.vfoot .lk{font-weight:500}
+.fine{font-size:11.5px;color:#8a92a3;margin:4px 4px 12px;line-height:1.6}
+.site{border-top:1px solid #f0f2f6;padding:8px 14px 4px 44px}.site .sh{display:flex;align-items:center;gap:8px;font-weight:700}.site .sh .lk{font-weight:400;font-size:12.5px;margin-left:auto}.site .it{border-top:none;padding:3px 0 3px 15px}.site .it .nm{font-weight:500}
 .it{display:flex;gap:10px;padding:7px 14px 7px 44px;border-top:1px solid #f0f2f6;user-select:text}
 .it .dot{width:7px;height:7px;border-radius:50%;margin-top:7px;flex:none;background:#c6cbd6}
 .it .dot.ok{background:var(--ok)}.it .dot.bad{background:var(--bad)}.it .dot.note{background:var(--note)}
@@ -89,6 +210,7 @@ pre{margin:0 14px 12px;background:#f7f8fb;border-radius:10px;padding:10px;font:1
 .btn{border:none;border-radius:10px;padding:7px 16px;cursor:pointer;background:#eef0f5;color:var(--ink)}
 .btn.pri{background:var(--blue);color:#fff}.btn.red{background:var(--bad);color:#fff}
 .dlg textarea,.dlg input,.dlg select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:10px;margin:4px 0 14px;resize:vertical}
+.dlg input[type=radio],.dlg input[type=checkbox]{width:auto;flex:none;padding:0;margin:0;border:0;accent-color:var(--blue,#2f6bff)}   /* 12-14 用户截图：单选框被上面那条拉成一长条 */
 .dlg label{font-size:13px;color:var(--sub)}
 .brief{background:#f7f8fb;border-radius:10px;padding:10px 12px;white-space:pre-line;max-height:200px;overflow:auto;font-size:13px}
 .full{margin-top:8px;font-size:12.5px}.full summary{cursor:pointer;color:var(--blue)}
@@ -107,42 +229,76 @@ pre{margin:0 14px 12px;background:#f7f8fb;border-radius:10px;padding:10px;font:1
 .bnote{background:var(--blue2);color:#2448b8;border-radius:10px;padding:8px 12px;margin:0 0 8px;font-size:12.5px}
 .bhint{margin:0 0 10px;color:var(--sub);font-size:12.5px}
 .qrbox{text-align:center}.qrbox img{width:190px;height:190px;display:block;margin:6px auto 10px}.qrbox .cid{font-size:28px;font-weight:700;letter-spacing:4px}
+.pb{display:none;height:12px;border-radius:6px;background:rgba(255,255,255,.28);margin-top:8px;overflow:hidden;max-width:420px}.pb i{display:block;height:100%;width:0;background:#fff;border-radius:4px;transition:width .9s linear}.pbt{display:none;font-size:12px;opacity:.9;margin-top:3px}
+
+/* v4.6 美化 */
+body{background:linear-gradient(180deg,#f5f7fc 0%,#eef1f8 100%)}
+.wrap{gap:18px;padding:16px 18px 14px}
+.list{border:1px solid #e9ecf3;border-radius:16px;box-shadow:0 1px 2px #1d243308,0 6px 18px #1d24330a}
+.row{padding:9px 14px}.row+.row,.rx+.row{border-top:1px solid #f1f3f8}
+.row .ic{border-radius:9px}
+.lab{color:#7a8294;font-weight:500}
+.sect{margin:16px 6px 8px;font-size:12.5px;font-weight:700;color:#6b7385;letter-spacing:.5px;align-items:center}
+.sect::before{content:"";width:3px;height:12px;border-radius:2px;background:linear-gradient(#3a6df0,#7a5cff);margin-right:-2px}
+.col>.sect:first-child{margin-top:2px}
+.top{border-radius:18px;box-shadow:0 10px 28px #3a5df02e}
+.top.ok{box-shadow:0 10px 28px #10a06a2e}.top.bad{box-shadow:0 10px 28px #e5533d2e}
+.txt .t{font-size:17px}
+.txt .s.one{-webkit-line-clamp:1!important}#daily .row{padding:5px 14px!important}
+.go{padding:7px 20px}
+.col:last-child{display:flex;flex-direction:column}
+.mk{width:19px;height:19px}
+#daily .row:hover{background:#f6f8fd}
+
+.col:last-child .list .row{padding:12px 16px}.col:last-child .row .ic{width:34px;height:34px;font-size:16px;border-radius:10px}
+.col:last-child .row .d{margin-top:1px}
+.small:has(#exp){margin-top:14px}
+#daily .row{padding:6px 14px}#homeRow,#profRow{padding:8px 14px!important}
+.wrap{padding:14px 18px 12px}
+.row .ic svg{display:block}.row .ic{box-shadow:inset 0 0 0 1px #0000000a}
+#daily .row .nb{flex:none;max-width:62%}#daily .row .sub{font-size:11.5px;color:#8a92a3;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#daily .row .ic{width:30px;height:30px}#daily .row{padding:8px 14px}
+@media (max-height:560px){.top{padding:10px 14px 9px}.ring{width:50px;height:50px}.ring .ic{font-size:22px}#daily .row{padding:4px 12px}#daily .row .sub{display:none}#daily .row .ic{width:22px;height:22px;font-size:12px}#homeRow,#profRow{padding:5px 12px!important}.sect{margin:10px 6px 5px}}
+.row .r.wait{color:#a3aab8}.mk.wait{border-style:dashed}
+#daily .row .chev{color:#b5bccb;font-size:15px;flex:none;transition:transform .2s;margin-left:-2px}#daily .row.on .chev{transform:rotate(90deg)}#daily .row.on{background:#f7f9fd}#daily .rx .it{padding-left:58px}#daily .rx{max-height:none}
 </style></head>
 <body>
 
 <div class="wrap">
  <div class="col">
+  <div style="background:#fff7e6;border:1px solid #f5c26b;border-radius:10px;padding:8px 13px;margin-bottom:12px;font-size:13px;color:#7a4b00;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="这个软件只检查 Chrome，用别的浏览器（Edge、360、QQ 浏览器等）上 Claude 查不出问题。"><b>请用 Chrome 登录和使用 Claude</b>，别的浏览器查不出问题</div>
+  <div class="list" style="margin-bottom:14px"><div class="row" id="homeRow" style="padding:10px 14px"><div class="ic" data-i="home"></div><div class="nb2"><div class="n"><span class="lab">住宅 IP：</span><span id="homeT">还没设定</span><i class="q" data-tip="第一次用先做这一步（只用做一次，约 1～3 分钟）：查你现在上 Claude 那条线路的出口 IP，跑完整的 8 网站质量检查，合格才记下 IP 和日期。以后「每天检查」都拿它比对。换了住宅 IP 时点「重新设定」，同样要先通过完整检查。">?</i></div></div><span class="st" id="homeSt"><i></i><span>点一下设定</span></span><span class="more">›</span></div><div class="row" id="profRow"><div class="ic" data-i="globe"></div><div class="nb2"><div class="n"><span class="lab">Chrome 用户：</span><span id="profT">—</span><i class="q" data-tip="每天检查查的是这个 Chrome 用户（平时上 Claude 的那个）的设置、插件和网页实测。点一下可以换。">?</i></div></div><span class="st" id="profSt"><span>点一下换</span></span><span class="more">›</span></div></div>
   <div class="top" id="top">
     <div class="main">
       <div class="ring"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="44"/><circle class="arc" cx="50" cy="50" r="44"/></svg><div class="ic" id="ic">⌁</div></div>
-      <div class="txt"><div class="t" id="ht">正在准备……</div><div class="s" id="hs"></div></div>
+      <div class="txt"><div class="t" id="ht">正在准备……</div><div class="s" id="hs"></div><div class="pb" id="pb"><i></i></div><div class="pbt" id="pbt"></div></div>
     </div>
-    <div class="tb"><b>代理自检</b><span class="v" id="ver"></span><span class="sp"></span><button class="go" id="go">重新体检</button></div>
+    <div class="tb"><b>代理自检</b><span class="v" id="ver"></span><span class="sp"></span><span id="localBox"></span><button class="go" id="go">重新体检</button></div>
   </div>
-  <div class="sect">每天检查<i class="q" data-tip="每次打开自动查一遍。">?</i><a id="qall">看完整结果 ›</a></div>
+  <div class="sect">每天检查<i class="q" data-tip="点「开始体检」一键全查，约 1～2 分钟：网络 ①–⑤（TUN、断网开关、IPv6、规则、出口组、DNS、探路、出口 IP 比对、时区地区）→ Chrome（语言、定位、插件、探路网页、你常用的 6 个测泄露网站、无插件裸测、实测 90 秒）。① 有红色就停。改过设置、重启、断过网后再查一次。装了新软件、改过防火墙或代理设置、重启电脑、断过网之后，回来再体检一次再用 Claude。">?</i><a id="qall">看完整结果 ›</a></div>
   <div class="list" id="daily"></div>
  </div>
  <div class="col">
-  <div class="sect">首次配置检查<i class="q" data-tip="第一次用、改过设置后做一次。">?</i></div>
+  <div class="sect">断网开关<i class="q" data-tip="要管理员权限，仔细看断网开关有没有被改坏。">?</i></div>
   <div class="list">
-    <div class="row" data-t="browser"><div class="ic">🖥</div><div class="nb2"><div class="n">浏览器实测<i class="q" data-tip="你的 Chrome 有没有绕开代理">?</i></div></div><span class="st"><i></i><span>未检查</span></span><span class="more">›</span></div>
-    <div class="row" data-t="deep"><div class="ic" style="background:#e8f7ef">🛡</div><div class="nb2"><div class="n">深度检查<i class="q" data-tip="电脑里有没有木马、假证书">?</i></div></div><span class="st"><i></i><span>未检查</span></span><span class="more">›</span></div>
-    <div class="row" data-t="guard"><div class="ic" style="background:#fff1e0">🔐</div><div class="nb2"><div class="n">断网开关详情<i class="q" data-tip="装好了没有、重启后会不会自己恢复">?</i></div></div><span class="st"><i></i><span>未检查</span></span><span class="more">›</span></div>
+    <div class="row" data-t="guard"><div class="ic" data-i="lock"></div><div class="nb2"><div class="n">断网开关守护检查<i class="q" data-tip="要管理员（会弹「是否允许更改」）：查自动重新上锁的计划任务在不在、最近有没有在工作。每天检查里只查不用管理员的 4 项。">?</i></div><div class="d">要管理员权限，看断网开关有没有被改坏</div></div><span class="st"><i></i><span>未检查</span></span><span class="more">›</span></div>
   </div>
   <div class="sect">查 IP 质量<i class="q" data-tip="这个 IP 干不干净、能不能用。只有机房、代理、非原生算不合格，其余只是提醒。">?</i></div>
   <div class="list">
-    <div class="row" data-t="ipme"><div class="ic" style="background:#e9f6fb">🌍</div><div class="nb2"><div class="n">查我现在的出口<i class="q" data-tip="查你现在上网用的出口 IP 干不干净，再对一下电脑时区和 IP 所在地时区。约 10 秒。">?</i></div></div><span class="st"><i></i><span>点一下查</span></span><span class="more">›</span></div>
-    <div class="row" data-t="ipq"><div class="ic" style="background:#f0ecff">⌨️</div><div class="nb2"><div class="n">输入 IP 查<i class="q" data-tip="买 IP 之前先查一下：填一个或几个 IP，看是不是机房、代理。每个约 5 秒。">?</i></div></div><span class="st"><i></i><span>点一下查</span></span><span class="more">›</span></div>
+    <div class="row" data-t="ipq"><div class="ic" data-i="search"></div><div class="nb2"><div class="n">输入 IP 查<i class="q" data-tip="买 IP 之前先查一下：填一个或几个 IP，看是不是机房、代理。每个常见 15～40 秒，网慢时最长约 2 分钟。">?</i></div><div class="d">查任意 IP 是不是住宅、干不干净（8 个网站）</div></div><span class="st"><i></i><span>点一下查</span></span><span class="more">›</span></div>
   </div>
   <div class="sect">封号排查<i class="q" data-tip="号被封了才用，和上面的检查分开。">?</i></div>
   <div class="list">
-    <div class="row" data-t="ban"><div class="ic" style="background:#fdeceb">🔍</div><div class="nb2"><div class="n">查封号原因<i class="q" data-tip="看封号前后有没有走了国内网络">?</i></div></div><span class="st"><i></i><span>需要时再做</span></span><span class="more">›</span></div>
+    <div class="row" data-t="ban"><div class="ic" data-i="userx"></div><div class="nb2"><div class="n">查封号原因<i class="q" data-tip="看封号前后有没有走了国内网络">?</i></div><div class="d">号被封了才用，看当时有没有走国内网络</div></div><span class="st"><i></i><span>需要时再做</span></span><span class="more">›</span></div>
+  </div>
+  <div class="sect">电脑安全<i class="q" data-tip="和网络无关：查这台电脑本身干不干净。第一次用、装了新软件后做一次。">?</i></div>
+  <div class="list">
+    <div class="row" data-t="deep"><div class="ic" data-i="shield"></div><div class="nb2"><div class="n">电脑安全检查<i class="q" data-tip="电脑里有没有木马、假证书">?</i></div><div class="d">查有没有木马、假证书（只看不删）</div></div><span class="st"><i></i><span>未检查</span></span><span class="more">›</span></div>
   </div>
   <div class="list" style="margin-top:14px">
-    <div class="row act pri" id="helpme"><div class="ic">💬</div><div class="nb2"><div class="n">请人帮我看<i class="q" data-tip="把检查结果发给我们，扫码加微信">?</i></div></div><span class="more">›</span></div>
+    <div class="row act pri" id="helpme"><div class="ic" data-i="chat"></div><div class="nb2"><div class="n">请人帮我看<i class="q" data-tip="把检查结果发给我们，扫码加微信">?</i></div><div class="d">把检查结果发给我们，扫码加微信</div></div><span class="more">›</span></div>
   </div>
-  <div class="small"><a id="exp">导出报告</a><a id="fb">有疑问 / 提建议</a><a id="pickb">改选浏览器</a><span class="sp"></span><a class="red" id="off">关闭断网开关</a></div>
-  <div class="small" style="margin-top:4px"><a id="tele"></a></div>
+  <div class="small"><a id="exp">导出报告</a><a id="fb">有疑问 / 提建议</a><a id="pickb" style="display:none">改选浏览器</a><span class="sp"></span><a class="red" id="off">关闭断网开关</a></div>
+  <div class="small repl" style="margin-top:4px"><a id="tele"></a><span class="sp"></span><span id="repd" class="rd">报告文件夹：</span><a id="repo">打开</a><a id="repc">更改</a></div>
  </div>
 </div>
 <div id="detail"></div>
@@ -152,6 +308,37 @@ pre{margin:0 14px 12px;background:#f7f8fb;border-radius:10px;padding:10px;font:1
 <div class="mask" id="mask"><div class="dlg" id="dlg"><h3 id="dh"></h3><p id="dp"></p><div class="btns"><button class="btn" id="dn">取消</button><button class="btn pri" id="dy">确定</button></div></div></div>
 
 <script>
+const ICO={
+ home:['#e7f6ee','#14945a','<path d="M3.5 10.5 12 3.5l8.5 7V20a1 1 0 0 1-1 1h-5v-6h-5v6h-5a1 1 0 0 1-1-1z"/>'],
+ globe:['#e9f0ff','#2f6bff','<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3z"/>'],
+ shield:['#e7f6ee','#14945a','<path d="M12 3l7.5 3v6c0 4.7-3.2 7.9-7.5 9-4.3-1.1-7.5-4.3-7.5-9V6z"/><path d="m9 12 2.2 2.2L15.5 10"/>'],
+ lock:['#fff2e3','#d9822b','<rect x="5" y="11" width="14" height="10" rx="2.2"/><path d="M8.5 11V7.5a3.5 3.5 0 0 1 7 0V11"/>'],
+ search:['#f0ecff','#6a4fd8','<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>'],
+ userx:['#fdecec','#d9453f','<circle cx="9.5" cy="8" r="3.8"/><path d="M3 20.5v-.8a6.5 6.5 0 0 1 13 0v.8M17 8.5l4 4M21 8.5l-4 4"/>'],
+ chat:['#e9f0ff','#2f6bff','<path d="M20.5 11.5a8 8 0 0 1-11.6 7.2L4 20l1.3-4.4a8 8 0 1 1 15.2-4.1z"/>'],
+ sliders:['#eef1f6','#5b6478','<path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/>'],
+ list:['#f0ecff','#6a4fd8','<path d="M9 6.5h11M9 12h11M9 17.5h11"/><path d="m3.5 6.5 1.2 1.2 2-2.2M3.5 12l1.2 1.2 2-2.2M3.5 17.5l1.2 1.2 2-2.2"/>'],
+ route:['#e6f5fa','#1b8db3','<circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="9" r="2.2"/><path d="M6 8.2v7.6M18 11.2c0 3.6-5.5 2.8-10.3 5.6"/>'],
+ server:['#fff4e0','#c98612','<rect x="3.5" y="4" width="17" height="7" rx="2"/><rect x="3.5" y="13" width="17" height="7" rx="2"/><path d="M7.5 7.5h.01M7.5 16.5h.01"/>'],
+ window:['#fdecec','#d9453f','<rect x="3" y="4.5" width="18" height="15" rx="2.2"/><path d="M3 9h18M6.5 6.8h.01M9 6.8h.01"/>'],
+ compass:['#e9f0ff','#2f6bff','<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>'],
+ pin:['#e7f6ee','#14945a','<path d="M12 21s6.5-5.6 6.5-11.3a6.5 6.5 0 0 0-13 0C5.5 15.4 12 21 12 21z"/><circle cx="12" cy="9.7" r="2.3"/>'],
+ monitor:['#eef1f6','#5b6478','<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>'],
+ power:['#f0ecff','#6a4fd8','<path d="M12 3.5v8"/><path d="M7 6.5a7.5 7.5 0 1 0 10 0"/>'],
+ laptop:['#e9f0ff','#2f6bff','<rect x="4.5" y="5" width="15" height="10.5" rx="1.6"/><path d="M2.5 19h19"/>'],
+};
+function I(k){const v=ICO[k];return v?`<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="${v[1]}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${v[2]}</svg>`:''}
+function icoBg(k){return ICO[k]?ICO[k][0]:''}
+
+function fitWin(){   // 12-12：窗口高度跟着内容走（只在打开时调一次），不留大块空白；屏幕不够高就按屏幕
+  try{const w=document.querySelector('.wrap');if(!w||$('detail').style.display==='block')return;
+    const cols=[...document.querySelectorAll('.wrap>.col')];
+    const need=Math.max(...cols.map(c=>{let h=0;[...c.children].forEach(e=>{const r=e.getBoundingClientRect(),cs=getComputedStyle(e);h+=r.height+parseFloat(cs.marginTop)+parseFloat(cs.marginBottom)});return h}))+parseFloat(getComputedStyle(w).paddingTop)+parseFloat(getComputedStyle(w).paddingBottom)+6;
+    const chrome=window.outerHeight-window.innerHeight,want=Math.min(screen.availHeight-20,Math.max(520,Math.ceil(need+chrome)));
+    if(Math.abs(window.outerHeight-want)>8)window.resizeTo(window.outerWidth,want);}catch(e){}
+}
+function fillIcons(root){(root||document).querySelectorAll('.ic[data-i]').forEach(e=>{e.innerHTML=I(e.dataset.i);e.style.background=icoBg(e.dataset.i)})}
+
 const TOKEN=location.hash.slice(1);
 const call=(m,...a)=>fetch('/api/'+m,{method:'POST',headers:{'X-Token':TOKEN,'Content-Type':'application/json'},body:JSON.stringify(a)}).then(r=>r.json());
 const api=new Proxy({},{get:(_,m)=>(...a)=>call(m,...a)});
@@ -166,9 +353,11 @@ document.addEventListener('click',e=>{const q=e.target.closest&&e.target.closest
   else t.style.display='none'},true);
 let ver=-1, info=null, S=null, view=null;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const KEYS=['quick','browser','deep','guard'];
-const NAME={quick:'快速体检',browser:'浏览器实测',deep:'深度检查',guard:'断网开关',ban:'封号排查',ipme:'查我现在的出口',ipq:'输入 IP 查'};
+const KEYS=['setip','quick','browser','local','deep','guard'];
+const NAME={setip:'设定住宅 IP',local:'本地程序实测',quick:'每天检查（网络）',browser:'每天检查（Chrome）',deep:'电脑安全检查',guard:'断网开关守护检查',ban:'封号排查',ipme:'查我现在的出口',ipq:'输入 IP 查'};
 const INTRO={
+ setip:'先模拟规则、用 cloudflare 探路找到 Claude 那条线路的出口 IP（不碰 Claude），再用 8 个查 IP 网站做完整质量检查。合格才记下 IP、节点和日期；不合格不记。',
+ local:'想确认 Claude 桌面版 / 命令行版也走住宅 IP 时点这里（可选）。这次体检全部没有红色才出现。点了以后先重新模拟规则、探路，过了才开始：90 秒内只打开 Claude 桌面版或命令行版发一条消息，软件看这段时间有没有去海外的直连。',
  quick:'真的去打开 Google 和 Claude，看 Claude 认为你在哪个国家；再查出口 IP、域名查询（DNS）、视频通话类流量（UDP）有没有漏到国内，断网开关有没有开。这些是「能不能用、会不会增加被封的风险」最要紧的几条。软件只能查出常见问题，不能保证账号一定不被封。',
  browser:'快速体检是软件自己发的测试，不经过你的浏览器。Chrome 有自己的「安全 DNS」，插件也能改代理，这些会让浏览器绕开代理。这一项用你的 Chrome 真的打开 Google、Claude，看每一条连接是不是都走了代理。第一次配置、改了 Chrome 设置或插件后做。',
  deep:'有的电脑被装了木马或假证书，代理配得再对，网页也会被偷看或改掉，账号容易被风控。这一项查假证书、可疑驱动和已知木马的痕迹，只查不删。要点一次 Windows 的「是」，因为要管理员权限才看得到。第一次配置、登录账号前一定要做。',
@@ -181,9 +370,9 @@ function ask(title,text,okText='确定',warn=false,cancel='取消'){return new P
   $('dh').textContent=title;$('dp').textContent=text;$('dy').textContent=okText;$('dn').textContent=cancel;$('dn').style.display=cancel?'':'none';
   $('dy').className='btn '+(warn?'red':'pri');$('dlg').className='dlg'+(warn?' warn':'');$('mask').classList.add('on');
   $('dy').onclick=()=>{$('mask').classList.remove('on');res(true)};$('dn').onclick=()=>{$('mask').classList.remove('on');res(false)};});}
-function form(title,html,okText='确定',cancel='取消'){return new Promise(res=>{
+function form(title,html,okText='确定',cancel='取消',onOk=null){return new Promise(res=>{
   $('fh').textContent=title;$('fc').innerHTML=html;$('fy').textContent=okText;$('fn').textContent=cancel;$('fn').style.display=cancel?'':'none';$('mask2').classList.add('on');
-  const done=v=>{$('mask2').classList.remove('on');res(v)};$('fy').onclick=()=>done(true);$('fn').onclick=()=>done(false);});}
+  const done=v=>{$('mask2').classList.remove('on');res(v)};$('fy').onclick=()=>{if(onOk)onOk();done(true)};$('fn').onclick=()=>done(false);});}
 const sec=k=>S&&S.sections.find(x=>x.key===k);
 const done=k=>{const x=sec(k);return x&&x.done&&!x.skipped&&!x.blocked};
 
@@ -204,16 +393,26 @@ async function pickBrowsers(first){
 function teleLink(){$('tele').textContent='编号 '+(info.cid||'')+' · 发送使用情况：'+(info.consent?'开':'关');$('tele').className=info.consent?'':'off'}
 
 async function start(k){
+  if(k==='daily')for(const z in grpUser)delete grpUser[z];else delete grpUser[k];   // 新一轮检查从头算
+  for(const z in FILLT)delete FILLT[z];delete IPSEL[k];
+  if(k==='daily'){
+    if(S&&(S.busy||S.busy2||S.dbusy)){await ask('请稍等','还有检查在做，做完再点。','好的',false,'');return}
+    const ps=info.profiles.filter(p=>!p.dir.startsWith('edge:'));let prof=info.last||(ps[0]&&ps[0].dir)||'';
+    if(ps.length>1){
+      const opts=ps.map(p=>`<option value="${esc(p.dir)}" ${p.dir===info.last?'selected':''}>${esc(p.name.replace(/^Chrome · /,''))}${p.dir===info.last?'（上次用的）':''}</option>`).join('');
+      if(!await form('开始体检',`<p style="margin:0 0 10px;color:#444">约 1～2 分钟：网络检查（①–⑤）→ Chrome 检查（⑥，会自动打开探路网页和 Google/Claude，测完自动关掉；你常用的 6 个测泄露网站在后台打开，不弹窗口）。① 有红色就停；有会漏 IP 的红色项就不碰 Claude。</p><label>Chrome 用哪个用户（平时上 Claude 的那个）</label><select id="p_d">${opts}</select>`,'开始'))return;
+      prof=$('p_d').value||''}
+    api.start('daily',prof);open('quick');return}   // 12-13 用户定：点开始体检直接跳到色块页，边查边看
   const lb=S&&(k.startsWith('ip')?S.busy2:S.busy);
   if(lb){await ask('请稍等',`「${NAME[lb]||'检查'}」还在做，做完再点。`,'好的',false,'');return}
   if(k==='browser'){
     if(!info.browsers)await pickBrowsers(true);
     const sel=info.browsers||[],kinds=[['chrome','Chrome',info.chrome],['edge','Edge',info.edge]].filter(k=>k[2]&&sel.includes(k[0]));
-    if(!kinds.length){await ask('没有能实测的浏览器','你选的浏览器里没有 Chrome 或 Edge（或者这台电脑没装）。目前只能实测 Chrome 和 Edge，用别的浏览器上 Claude 请点「请人帮我看」联系我们。可以点首页下面「改选浏览器」。','好的',false,'');return}
+    if(!kinds.length){await ask('没找到 Chrome','这台电脑没找到 Chrome（谷歌浏览器）。这个软件只检查 Chrome，请先装好 Chrome，用它登录和使用 Claude。','好的',false,'');return}
     const rows=kinds.map(([k,t])=>{const ps=info.profiles.filter(p=>k==='edge'?p.dir.startsWith('edge:'):!p.dir.startsWith('edge:'));
       const opts=ps.length?ps.map(p=>`<option value="${esc(p.dir)}" ${p.dir===info.last?'selected':''}>${esc(p.name.replace(/^(Chrome|Edge) · /,''))}${p.dir===info.last?'（上次用的）':''}</option>`).join(''):`<option value="${k==='edge'?'edge:Default':''}">默认</option>`;
       return `<label style="display:flex;gap:8px;align-items:center;justify-content:flex-start;text-align:left;margin:8px 0 4px"><input type="checkbox" class="bt" style="width:16px;height:16px;flex:none;margin:0" value="${k}" checked>${t}，用这个用户：</label><select id="p_${k}">${opts}</select>`}).join('');
-    if(!await form('浏览器实测',`<p style="margin:0 0 10px;color:#444">会用勾选的浏览器先探路、再自动打开几个网页，每个浏览器大约 2 分钟，测完自动关掉测试窗口。<br><span style="color:#888;font-size:12px">目前只能实测 Chrome 和 Edge。你平时用别的浏览器上 Claude 的话，请点「请人帮我看」联系我们，配合测试后会更新软件。</span></p>`+rows,'开始'))return;
+    if(!await form('浏览器实测',`<p style="margin:0 0 10px;color:#444">会用勾选的浏览器先探路、再自动打开几个网页，每个浏览器大约 2 分钟，测完自动关掉测试窗口。<br><span style="color:#888;font-size:12px">只测 Chrome。请只用 Chrome 上 Claude，别用别的浏览器打开 Claude。</span></p>`+rows,'开始'))return;
     const pick=[...document.querySelectorAll('.bt')].filter(x=>x.checked).map(x=>$('p_'+x.value).value||(x.value==='edge'?'edge:Default':null));
     if(!pick.length)return;
     api.start('browser',pick);return}
@@ -254,39 +453,69 @@ async function start(k){
     const t=mode==='none'?'':mode==='day'||a===b?a:`${a} 到 ${b}`;
     api.start('ban',t);return}
   if(k==='ipq'){
-    if(!await form('输入 IP 查',`<label>要查的 IP（可以填几个，用逗号或换行隔开）</label><textarea id="ipt" rows="3" placeholder="例如 63.88.221.28"></textarea><p class="bhint">每个约 5 秒，只查不改。</p>`,'开始查'))return;
+    if(!await form('输入 IP 查',`<label>要查的 IP（可以填几个，用逗号或换行隔开）</label><textarea id="ipt" rows="3" placeholder="例如 63.88.221.28"></textarea><p class="bhint">每个常见 15～40 秒，网慢时最长约 2 分钟，只查不改。</p>`,'开始查'))return;
     const t=$('ipt').value.trim();if(!t){await ask('没填 IP','先填一个 IP 再查。','好的',false,'');return}
     const pp=await api.ip_parse(t);if(!pp.ips.length){await ask('没有能查的 IP',(pp.bad.length?'这些不是能查的 IP：'+pp.bad.join('、')+'\n':'')+'IP 的样子像 63.88.221.28（内网地址如 192.168.x.x 查不了）。','好的',false,'');return}
     api.start('ipq',t);return}
-  if(k==='deep'&&!await ask('深度检查','查电脑有没有被装假证书、可疑驱动（约 1～3 分钟），只看不改。\n\n接下来 Windows 会弹窗问「是否允许更改」，请点「是」。','开始'))return;
-  if(k==='guard'&&!await ask('断网开关','查看断网开关有没有在工作，只看不改。\n\nWindows 会弹窗问「是否允许更改」，请点「是」。','开始'))return;
+  if(k==='deep'&&!await ask('电脑安全检查','查电脑有没有被装假证书、可疑驱动（约 1～3 分钟），只看不改。\n\n接下来 Windows 会弹窗问「是否允许更改」，请点「是」。','开始'))return;
+  if(k==='quick'||k==='browser'){start('daily');return}
+  if(k==='local'){startLocal();return}
+  if(k==='setip'&&!await ask(S&&S.home?'重新设定住宅 IP':'设定住宅 IP','先模拟规则、用 cloudflare 探路找到 Claude 线路的出口 IP（不碰 Claude），再做 8 个网站的完整质量检查，约 1～3 分钟。合格才记下；不合格不记。\n\n请先确认 Clash Verge 开着、选的是平时上 Claude 的住宅节点。','开始'))return;
+  if(k==='guard'&&!await ask('断网开关守护检查','查看断网开关有没有在工作、自动重新上锁的计划任务在不在，只看不改。\n\nWindows 会弹窗问「是否允许更改」，请点「是」。','开始'))return;
   api.start(k);
 }
 function open(k){view=k;api.click('detail_'+k);$('detail').style.display='block';$('detail').scrollTop=0;renderDetail()}
 function home(){view=null;$('detail').style.display='none'}
-const DAILY=[['web','🌐','能打开 Google / Claude'],['ip','📍','出口 IP'],['dns','🧭','DNS 有没有漏'],['udp','📡','UDP 有没有漏'],['v6','v6','IPv6'],['tz','🕒','电脑时区'],
- ['clash','⚙️','代理软件和规则'],['guard','🔒','断网开关'],['chrome','🧩','浏览器和定位'],['other','🔌','别的代理 / Claude 软件']];
-const DBG={ip:'#e8f7ef',dns:'#fff4e0',udp:'#e9f6fb',clash:'#eef1f6',guard:'#fff1e0',chrome:'#fdeceb',other:'#f0ecff'};
+async function startLocal(){
+  if(!S||!S.can_local){await ask('还不能做','这一项要在「每天检查」全部没有红色、也没有中途停下之后才能做。','好的',false,'');return}
+  if(!await ask('本地程序实测（可选）','用来确认 Claude 桌面版 / 命令行版也走住宅 IP。分两步，约 2 分钟：\n\n第 1 步（约 20 秒）：软件先探路，确认线路没问题。你什么都不用做，先别打开 Claude。\n\n第 2 步（90 秒）：页面上出现黄色的「现在请打开 Claude」提示时，打开 Claude 桌面版或命令行版，随便发一条消息。这段时间别开别的网站和软件。','开始'))return;
+  api.start('local');open('local')}
+const DAILY=[['a','sliders','① Clash 基本设置','A 先决条件：TUN、路由、服务、模式、别的代理'],
+ ['guard','lock','② 断网开关和开机自启','B 断网开关 · B 开机自启'],
+ ['route','list','③ Claude 走哪条路','C 规则 · D 出口组和节点'],
+ ['leak','server','④ 防漏 IP','B IPv6 · E DNS 和 UDP'],
+ ['ip','pin','⑤ 出口 IP 和地区','F 探路和现有连接 · G 出口 IP 和地区'],
+ ['chrome','monitor','⑥ Chrome 浏览器','浏览器设置和定位 · H 浏览器实测（网页、6 个网站）'],
+ ['browser','monitor','⑥ Chrome 浏览器','浏览器设置和定位 · H 浏览器实测（网页、6 个网站）'],
+ ['local','laptop','本地程序实测（可选）','Claude 桌面版 / 命令行版']];
+const DBG={ip:'#e8f7ef',dns:'#fff4e0',a:'#eef1f6',guard:'#fff1e0',chrome:'#fdeceb',rules:'#f0ecff',group:'#e9f6fb'};
 const openRows=new Set();
+const grpUser={};   // 详情页各组用户手动展开/收起的状态：grpUser[项目][组名]=true/false
+const CHK={
+ a:['A1 TUN 模式开着','A2 自动路由开着','A3 严格路由开着','A4 Clash 系统服务在运行','A5 系统代理关着','A6 规则模式（不是全局、不是直连）','A7 没有别的代理 / VPN 在跑，Tailscale 没接管 DNS','（A 段有一项红就停下，后面不查）'],
+ guard:['B1 断网开关在工作（不用管理员的 4 项检查）','B2 Clash 开机自启，重启后 TUN 自动打开'],
+ route:['C1 9 条规则顺序对（含 Claude.exe 程序规则）','C2 规则写在扩展配置里，更新订阅不会丢','C3 按规则一条条模拟：Claude 走出口','find-process-mode 不是 off（程序规则才生效）','D1 最终节点是记下的住宅节点','D2 出口组不是自动选择 / 故障转移组','D3 记住选择开着，住宅节点排第一','D4 出口组里还有别的节点只提醒（黄色）'],
+ leak:['B3 在用的网卡关了 IPv6，不走代理时 IPv6 连不出去，Clash 里也关了 IPv6','E1 系统解析 claude.ai 拿到的是 Clash 假地址','E2 Clash 的 DNS 设置不漏到国内','E3 Chrome 没开「安全 DNS」','E4 DNS 泄露测试网站没有国内 DNS','UDP 去 Google / Claude 不走直连'],
+ ip:['F1 Chrome、Claude 现有的连接没有直连','F2 用 cloudflare 探路：出口在 Anthropic 支持的地区（不在就停下）','F4 Claude 桌面版 / 命令行版现有连接都走代理（桌面版语言只做灰色信息）','G1 出口是记下的住宅 IP','G2 时区、系统地区和出口一致'],
+ chrome:['H1 Chrome 语言是英文','H2 Chrome 定位是「阻止」','H3 Windows 定位关着','H4 装了 WebRTC 插件并选对','探路网页：出口、多个 STUN、IPv4/IPv6、DNS','F3 打开 Google / Claude，期间 Chrome 没有去海外的直连（稳定后结束，最多 90 秒）','H5 / H6 你常用的 6 个测泄露网站（WebRTC、DNS）','H8 无插件浏览器裸测 WebRTC','去海外的 WebRTC 整台电脑都不会漏：虚拟网卡接管 + 海外 UDP 不直连 + 断网开关 + 无插件实测','H7 网站结果和我们的测试对比'],
+ local:['先重新模拟规则、用 cloudflare 探路','再请你打开 Claude 桌面版 / 命令行版发一条消息，看 90 秒内有没有去海外的直连']};
+CHK.browser=CHK.chrome;
 function renderDaily(){
   const d=(S&&S.daily)||[],m=Object.fromEntries(d.map(r=>[r.id,r])),qb=S&&S.busy==='quick';
-  $('daily').innerHTML=DAILY.map(([id,ic,nm])=>{const r=m[id]||{st:qb?'run':'',text:qb?'检查中…':'还没查',items:[]};
-    const op=openRows.has(id)&&r.items.length;
-    return `<div class="row" data-d="${id}"><div class="ic${id==='v6'?' v6':''}" style="${DBG[id]?'background:'+DBG[id]:''}">${ic}</div><div class="nb"><div class="n">${esc(nm)}</div></div><div class="r ${r.st}" title="${esc(r.text)}">${esc(r.text)}</div><span class="mk ${r.st}">${{ok:'✓',bad:'✗',note:'?',na:'?',run:''}[r.st]??''}</span></div>`+
-      (op?`<div class="rx">${r.items.map(([kind,a,b])=>`<div class="it"><span class="dot ${kind}"></span><div><div class="nm ${kind==='bad'?'bad':''}">${esc(a)}</div>${b?`<div class="dt">${esc(b)}</div>`:''}</div></div>`).join('')}</div>`:'');}).join('');
-  document.querySelectorAll('#daily .row').forEach(e=>e.onclick=()=>{const id=e.dataset.d,r=m[id];if(!r||!r.items.length){if(!S||!S.busy)start('quick');return}openRows.has(id)?openRows.delete(id):openRows.add(id);renderDaily()});
+  $('daily').innerHTML=DAILY.filter(([id])=>id==='local'?m.local:id==='chrome'?(m.chrome&&!m.browser):id==='browser'?(m.browser||!m.chrome):true).map(([id,ic,nm,sub])=>{const r=m[id]||{st:qb?'wait':'',text:qb?'排队中':'还没查',items:[]};
+    const op=openRows.has(id);
+    // 12-12：检查中展开时，先列已经查完的项，再一行「正在查：…」（转圈），最后是这一项会查的清单
+    const now=r.st==='run'?`<div class="it"><span class="mk run" style="width:12px;height:12px;margin-top:3px;flex:none"></span><div><div class="nm" style="color:var(--blue)">正在查</div><div class="dt">${esc(((S&&S.status)||'').replace(/^👉 /,''))}</div></div></div>`:'';
+    const list=(r.items.length?r.items.map(([kind,a,b])=>`<div class="it"><span class="dot ${kind}"></span><div><div class="nm ${kind==='bad'?'bad':''}">${esc(a)}</div>${b?`<div class="dt">${esc(b)}</div>`:''}</div></div>`).join(''):'');
+    const body=r.st==='run'||r.st==='wait'||!r.items.length?list+now+`<div class="it"><div class="dt" style="color:#8a92a3">${r.st==='run'?(r.items.length?'上面是已经查完的。':'')+'这一项会查：':r.st==='wait'?'排队中，轮到时会查：':'还没查。这一项会查：'}</div></div>`+(CHK[id]||[]).map(t=>`<div class="it"><span class="dot"></span><div class="dt">${esc(t)}</div></div>`).join(''):list;
+    const more=(id==='browser'||id==='local')&&sec(id)?`<div class="it"><a class="lk" data-open="${id}">看完整结果 ›</a></div>`:'';
+    return `<div class="row${op?' on':''}${id==='local'?' opt':''}" data-d="${id}"><div class="ic" style="${ICO[ic]?'background:'+icoBg(ic):''}">${ICO[ic]?I(ic):ic}</div><div class="nb"><div class="n">${esc(nm)}</div></div><div class="r ${r.st}" title="${esc(r.text)}">${esc(r.text)}</div><span class="mk ${r.st}">${{ok:'✓',bad:'✗',note:'?',na:'?',stop:'–',run:'',wait:''}[r.st]??''}</span><span class="chev">›</span></div>`+
+      (op?`<div class="rx"><div class="it"><div class="dt" style="font-size:11.5px;color:#8a92a3">包含：${esc(sub||'')}</div></div>${body}${more}</div>`:'');}).join('');
+  document.querySelectorAll('#daily .row').forEach(e=>e.onclick=()=>{const id=e.dataset.d;openRows.has(id)?openRows.delete(id):openRows.add(id);renderDaily()});
+  document.querySelectorAll('#daily [data-open]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();open(e.dataset.open)});
 }
 
-async function helpMe(){
+let HM='one';   // 12-14 用户定：「请人帮我看」默认只发这一次，选了才连本机历史报告一起发
+async function helpMe(){HM='one';
   if(S&&(S.busy||S.busy2)){await ask('请稍等','有一项检查还在做，做完再点「请人帮我看」。','好的',false,'');return}
-  const miss=KEYS.filter(k=>!done(k)).map(k=>NAME[k]);
+  const miss=KEYS.filter(k=>k!=='deep'&&!done(k)).map(k=>NAME[k]);   // 12-14 用户定：电脑安全检查做不做无所谓，不提醒
   if(miss.length&&await ask('先做完会更好',`还没做：${miss.join('、')}。\n都做完再发，帮你的人能一次看全、更快找到问题。\n也可以现在就发。`,'先去做',false,'现在就发')){api.click('help_later');return}
   const p=await api.help_preview();
   if(!p.ok){await ask('还不能发',p.msg,'好的',false,'');return}
-  if(!await form('要发给我们的内容（请先看一眼）',`<div class="brief">${esc(p.brief||'')}</div><details class="full"><summary>完整内容（约 ${Math.max(1,Math.round((p.size||p.text.length)/1000))} 千字，点开看）</summary><pre style="max-height:220px;margin:8px 0 0">${esc(p.text)}</pre></details><p style="margin:10px 0 12px;color:#444">账号密码、订阅链接已经去掉。确认没问题再点「发送」。</p>`,'发送','不用了')){api.click('help_cancel');return}
-  const r=await api.help_me();
+  if(!await form('要发给我们的内容（请先看一眼）',`<div class="brief">${esc(p.brief||'')}</div><details class="full"><summary>完整内容（约 ${Math.max(1,Math.round((p.size||p.text.length)/1000))} 千字，点开看）</summary><pre style="max-height:220px;margin:8px 0 0">${esc(p.text)}</pre></details>${p.hist?`<div class="hsel"><label><input type="radio" name="hm" value="one" checked> 只发这一次</label><label><input type="radio" name="hm" value="all"> 这一次 + 本机全部历史报告（${p.hist} 份，${esc(p.hist_range)}）</label></div>`:''}<p style="margin:10px 0 12px;color:#444">账号密码、订阅链接已经去掉。确认没问题再点「发送」。</p>`,'发送','不用了',()=>{HM=(document.querySelector('input[name=hm]:checked')||{}).value||'one'})){api.click('help_cancel');return}
+  const r=await api.help_me(HM);
   if(!r.ok){await ask('没发出去',r.msg,'好的',false,'');return}
-  await form('已发送，扫码加我们',`<div class="qrbox"><div style="color:var(--sub)">你的编号</div><div class="cid">${esc(r.cid)}</div><img src="/qr.png" alt="微信二维码"><div>用微信扫码加我们，把上面的编号发过来，<br>我们就能看到你的检查结果，帮你看问题。</div></div>`,'好的','');}
+  await form('已发送，扫码加我们',`${r.hist_sent||r.hist_fail?`<p style="margin:0 0 8px;color:#444">历史报告发了 ${r.hist_sent} 份${r.hist_fail?`，${r.hist_fail} 份没发出去`:''}。</p>`:''}<div class="qrbox"><div style="color:var(--sub)">你的编号</div><div class="cid">${esc(r.cid)}</div><img src="/qr.png" alt="微信二维码"><div>用微信扫码加我们，把上面的编号发过来，<br>我们就能看到你的检查结果，帮你看问题。</div></div>`,'好的','');}
 async function banSend(){
   const r=await api.ban_report();if(!r.ok){await ask('还没有结果','先做一次封号排查。','好的',false,'');return}
   if(!await form('要发给我们的内容（请先看一眼）',`<div class="brief">${esc(r.brief||'')}</div><details class="full"><summary>完整内容（约 ${Math.max(1,Math.round((r.size||r.text.length)/1000))} 千字，点开看）</summary><pre style="max-height:220px;margin:8px 0 0">${esc(r.text)}</pre></details><p style="margin:10px 0 12px;color:#444">只含和 Claude / Google 有关的记录，别的网站只有条数。账号密码已经去掉。</p>`,'发送','不用了'))return;
@@ -305,7 +534,7 @@ async function guardOff(){
   api.start('off');open('off');}
 
 function stOf(k){const x=sec(k);
-  if(!x)return['',k==='ban'?'需要时再做':k.startsWith('ip')?'点一下查':'未检查'];
+  if(!x)return['',k==='ban'?'需要时再做':k.startsWith('ip')?'点一下查':k==='deep'?'建议做一次':'未检查'];
   if(k.startsWith('ip')&&x.done){const e=x.lines.findIndex((l,i)=>i>0&&l[0]==='head'),top=x.lines.slice(1,e<0?undefined:e).filter(l=>l[0]!=='info'&&l[0]!=='ev'),bad=top.filter(l=>l[0]==='bad').length;
     if(top.length>1)return bad?['bad',bad+' 个不合格']:['ok','都合格'];
     const v=(top[0]||[])[0];return v==='bad'?['bad','不合格']:v==='ok'?(x.lines.some(l=>l[0]==='note')?['skip','合格，有提醒']:['ok','合格']):['skip','没查全']}
@@ -319,65 +548,493 @@ function stOf(k){const x=sec(k);
 
 function render(){
   const s=S,m=s.summary,top=$('top');
-  const runs=[s.busy,s.busy2].filter(Boolean);
-  top.className='top '+(runs.length?'run':m.kind==='ok'?'ok':m.kind==='bad'?'bad':'');
-  $('ic').textContent=runs.length?'':m.kind==='ok'?'✓':m.kind==='bad'?'!':'i';
-  if(runs.length){const w=s.busy&&(s.status||'').startsWith('等你点「是」');
-    $('ht').textContent=w?'等你在 Windows 弹窗里点「是」':'正在做'+runs.map(k=>'「'+(NAME[k]||'检查')+'」').join('和')+'……';
-    $('hs').textContent=w?s.status.replace(/^等你点「是」：/,''):s.busy?(s.status||'').replace(/^正在做「[^」]+」，/,''):(s.status2||'');}
+  // 12-13 用户定：大蓝卡只管「每天检查」；设定住宅 IP、查 IP、电脑安全检查等在各自那一行显示进度，蓝卡不转（要点 Windows「是」时例外）
+  const wait=s.busy&&(s.status||'').startsWith('等你点「是」');
+  const runs=[s.busy,s.busy2].filter(k=>k&&(['quick','browser','local'].includes(k)||wait&&k===s.busy));
+  const dr=runs.length||s.dbusy;
+  top.className='top '+(dr?'run':m.kind==='ok'?'ok':m.kind==='bad'?'bad':'');
+  $('ic').textContent=dr?'':m.kind==='ok'?'✓':m.kind==='bad'?'!':'i';
+  if(dr){const w=wait;
+    $('ht').textContent=w?'等你在 Windows 弹窗里点「是」':s.dstatus?s.dstatus:'正在做'+runs.map(k=>'「'+(NAME[k]||'检查')+'」').join('和')+'……';
+    $('hs').textContent=w?s.status.replace(/^等你点「是」：/,''):s.busy?(s.status||'').replace(/^正在做「[^」]+」，/,'').replace(/^👉 /,''):(s.status2||'');}
   else{$('ht').textContent=m.text;$('hs').textContent=m.sub||'';}
-  $('go').disabled=!!s.busy;$('go').textContent=s.busy?'检查中…':sec('quick')?'重新体检':'快速体检';
+  $('hs').title=$('hs').textContent;$('hs').classList.toggle('one',!!dr&&!wait);   // 12-13：检查中说明只占一行（等点「是」时照常全显示）
+  {const p=s.dbusy&&s.dpct!=null;$('pb').style.display=$('pbt').style.display=p?'block':'none';if(p){$('pb').firstChild.style.width=s.dpct+'%';$('pbt').textContent='大约完成 '+s.dpct+'%（全部约 1～2 分钟）';}}
+  // 12-13：只有体检本身在跑时才写「检查中…」；别的检查（比如设定住宅 IP）在跑时写清楚在等谁
+  {const own=s.dbusy||['quick','browser','local'].includes(s.busy);$('go').disabled=!!(s.busy||s.dbusy);
+   $('go').textContent=own?'检查中…':s.busy?`等「${NAME[s.busy]||'当前检查'}」做完`:sec('quick')?'重新体检':'开始体检';}
   document.querySelectorAll('.row[data-t]').forEach(e=>{const k=e.dataset.t,[c,t]=stOf(k),x=sec(k),st=e.querySelector('.st');st.className='st '+c;st.querySelector('span').textContent=t+(x&&x.done&&!x.skipped?' · '+x.time.slice(0,5):'')});
   renderDaily();
+  const h=s.home,hx=sec('setip'),hs=$('homeSt');
+  $('homeT').textContent=h?`${h.ip}（${h.date} 记下）`:'还没设定（第一次用先点这里）';$('homeT').title=h&&h.node?'节点：'+h.node:'';
+  const [hc,ht]=s.busy==='setip'?['run','正在设定…']:hx&&hx.done&&hx.fails?['bad','没通过，没记下']:h?['ok','已设定']:['bad','还没设定'];
+  hs.className='st '+hc;hs.querySelector('span').textContent=ht;
+  $('localBox').innerHTML=s.can_local&&!s.dbusy&&!s.busy?`<button class="go2" id="localGo" title="${esc(INTRO.local)}">本地程序实测（可选）</button>`:'';   // 12-14 用户定：试过虚线框、「选做」标签，最后还是写「（可选）」
+  if(s.can_local&&!FITL){FITL=1;setTimeout(()=>fitWin(true),50)}
+  if($('localGo'))$('localGo').onclick=startLocal;
   if(view)renderDetail();
 }
 
+// 12-12：查 IP 的结果画成「结论卡 + 多源对照小卡片」，不再是一长串文字
+// 12-13：网站名 → 原始网页（名字写法不完全一样，比如 ip-api / ip-api.com，按前缀对上）
+function siteUrl(urls,k){const n=z=>String(z).toLowerCase().trim().replace(/\.(com|io|net|org)$/,'').replace(/[^a-z0-9]/g,''),a=n(k),E=Object.entries(urls||{});if(!a)return '';
+  for(const [s,u] of E)if(n(s)===a)return u;for(const [s,u] of E){const b=n(s);if(b&&(b.startsWith(a)||a.startsWith(b)))return u}return ''}
+function sl(urls,k){const u=siteUrl(urls,k);return u?`<a class="lk" data-u="${esc(u)}">${esc(k)}</a>`:esc(k)}
+// 12-13 用户定：结论卡一直在最上面，查的时候就同步更新；下面每一步的结果汇总成卡里的一张小清单，点哪一步就跳到下面那一组复查
+function gsum(gr,run){const ks=gr.items.map(i=>i[0]),gk=ks.includes('bad')?'bad':ks.includes('note')?'note':ks.includes('ok')?'ok':'info';
+  const n=gr.items.filter(i=>i[0]!=='raw'&&i[0]!=='ev').length,nb=ks.filter(z=>z==='bad').length,nn=ks.filter(z=>z==='note').length;
+  return [gk,run?'检查中…':!n?'点开看':nb?`${nb} 项有问题`:nn?`${nn} 项注意`:gk==='ok'?`${n} 项正常`:`${n} 条信息`]}
+function steps(groups,done,st){
+  return '<div class="stps"><div class="h">检查过程（点哪一步，就跳到下面那一组看细节）</div>'+groups.map((g,i)=>{const run=!done&&i===groups.length-1;let [gk,cnt]=gsum(g,run);
+    if(run){const m=(st||'').match(/已查完\s*(\d+\s*\/\s*\d+)/);if(m)cnt=`已查完 ${m[1]} 个网站`}
+    else if(g.routex)cnt=`出口 ${g.routex.ip||''} · ${g.routex.loc||''}`;
+    return `<a class="stp ${run?'run':gk}" data-go="${esc(g.name)}"><i>${run?'':{ok:'✓',bad:'✗',note:'!',info:'i'}[gk]}</i><b>${esc(g.name.replace(/（.*$/,''))}</b><span>${esc(cnt)}</span><em>›</em></a>`}).join('')+'</div>'}
+// 12-13 用户定：检查过程不在卡外重复列，直接收进结论卡里（每一步点开就在卡里展开）；mid 是放检查过程的位置
+// 12-13 用户定：「各网站怎么说」一开始就在（灰格），每查完一个网站就按已有结果重算一遍，格子变绿/黄/红
+const DIMS=['住宅还是机房','原生还是广播','代理 / VPN','纯净度 / 欺诈分','人机流量（机器占比 %）','国家','时区','实际使用公司'];
+function mxgrid(mx,urls,live){
+  const by={};(mx||[]).forEach(m=>by[m.dim]=m);
+  return [...DIMS,...(mx||[]).map(m=>m.dim).filter(d=>!DIMS.includes(d))].map(d=>tile(by[d]||{dim:d,values:{}},urls,live)).join('')}
+// 12-13 用户定：结论卡能下钻：点格子看这一项各网站怎么说，点小点/网站名看这个网站查到的全部
+let DR={items:[],urls:{},matrix:[]};
+const nrm=z=>String(z).toLowerCase().trim().replace(/\.(com|io|net|org|cc)$/,'').replace(/[^a-z0-9]/g,'');
+// 12-13：按网站认（ipinfo 和 IPinfo.CV 是两个网站，不能按前缀混在一起）
+const SK={ipapi:'ip-api',ipinfo:'ipinfo',ipinfocv:'ipinfocv',scamalytics:'scamalytics',iping:'iping',ipnetcoffee:'coffee',netcoffee:'coffee',ip2location:'ip2location',ippure:'ippure'};
+function srcKey(a){const x=nrm(String(a).split(/[ \u3000]/)[0]);return SK[x]||x}
+function sameSite(a,b){const x=srcKey(a),y=srcKey(b);return !!x&&x===y}
+// 每一格在各网站里看的是哪几项（按项目名认）
+const DIM_LBL={'住宅还是机房':/hosting|AS Type|使用类型|标记（IP|^Usage Type|^AS Usage Type|IP属性|网络类型|Datacenter/i,'原生还是广播':/IP 类型|原生性|IP来源/,
+  '代理 / VPN':/proxy|VPN|Tor|Relay|代理|爬虫|Anonymous/i,'纯净度 / 欺诈分':/欺诈|评分|系数|Fraud|安全分|威胁/i,'人机流量（机器占比 %）':/人机流量/,
+  '国家':/支持地区|所在地|国家|Country/i,'时区':/时区|所在地/,'实际使用公司':/^运营商$|运营商 AS|Org|分配类型|登记名/i};
+function drClose(){const d=$('drill');if(d)d.remove()}
+function drShow(t,sub,body){drClose();const d=document.createElement('div');d.id='drill';d.className='dov';
+  d.innerHTML=`<div class="dbox"><h3>${t}<span class="x">✕</span></h3>${sub?`<div class="rl">${sub}</div>`:''}${body}</div>`;document.body.appendChild(d);
+  d.onclick=e=>{if(e.target===d||e.target.classList.contains('x'))drClose()};
+  d.querySelectorAll('[data-u]').forEach(e=>e.onclick=()=>api.open_url(e.dataset.u));d.querySelectorAll('[data-site]').forEach(e=>e.onclick=()=>drSite(e.dataset.site,e.dataset.dim,e.dataset.val))}
+function drSite(site,dim,val){const its=DR.items.filter(i=>sameSite(i.site,site)),nm=its.length?its[0].site:site,u=siteUrl(DR.urls,site)||(its.find(i=>i.url)||{}).url;
+  const kk={fail:'bad',warn:'note',ok:'ok'},re=dim&&DIM_LBL[dim];
+  const hit=re?its.filter(i=>re.test(i.label)):[],rest=its.filter(i=>!hit.includes(i));
+  const row=(i,h)=>`<div class="dr${h?' hit':''}"><span class="dot ${kk[i.status]||''}"></span><div><div>${esc(i.label)}：<span class="v">${esc(i.value)}</span></div><div class="j">判据：${esc(i.rule||'—')}</div></div></div>`;
+  // 12-13 用户定：顺序不变（和别处点进来时一样），只把对应的那几项就地标出来，打开时滚到第一项
+  let body='';
+  if(dim)body+=`<div class="from">从「<b>${esc(dim)}</b>」点进来${val?`（格子里显示「<b>${esc(site)}：${esc(val)}</b>」）`:''}。${hit.length?`对应下面左边有黑竖线的 ${hit.length} 项。`:'这一格的值是从这个网站的原始数据直接取的，下面没有单独一行；可以点「打开原网站核对」看。'}</div>`;
+  body+=its.map(i=>row(i,hit.includes(i))).join('');
+  drShow(esc(nm),`这个网站查到的 ${its.length} 项${u?`　<a class="lk" data-u="${esc(u)}">打开原网站核对 ↗</a>`:''}`,its.length?body:'<div class="rl">这个网站还没查完，或者没查到。</div>');
+  const h1=document.querySelector('#drill .dr.hit');if(h1)h1.scrollIntoView({block:'center'})}
+function drLoc(){const L=DR.locb;if(!L)return;const ck=(v,ok)=>v?`<span class="${ok?'lok':'lno'}">${esc(v)}</span>`:'<span class="lno">—</span>';
+  const rows=L.rows.map(x=>x.none!==undefined?`<tr><td>${esc(x.site)}</td><td colspan="3" class="lno">没查到${x.none?'：'+esc(x.none):''}</td></tr>`
+    :`<tr><td>${esc(x.site)}</td><td>${ck(x.country,x.cok)}</td><td>${x.city?`<span class="${x.used?'lok':''}">${esc(x.city)}</span>${x.used?' <b class="lus">采用</b>':''}`:'<span class="lno">—</span>'}</td><td>${ck(x.tz,x.tok)}</td></tr>`).join('');
+  drShow('定位依据',`结论：<b>${esc(L.final)}</b>`,`<table class="ltb"><tr><th>网站</th><th>国家</th><th>城市</th><th>时区</th></tr>${rows}</table><div class="lnote">绿字 = 和结论一致　灰字 = 不一致或这个网站不给这一项</div><div class="j" style="margin-top:6px">判据：${esc(L.rule)}</div>`)}
+function drDim(dim){const m=DR.matrix.find(x=>x.dim===dim);if(!m)return;const st={fail:'不合格',warn:'注意',ok:'合格',info:'参考'}[m.status]||'';
+  drShow(esc(dim)+(st?` <span class="pill" style="font-size:12px;color:var(--sub)">· ${st}</span>`:''),m.rule?'判据：'+esc(m.rule):'',
+    Object.entries(m.values||{}).map(([s,v])=>{const u=siteUrl(DR.urls,s);return `<div class="dr"><span class="dot"></span><div><div><a class="lk" data-site="${esc(s)}" data-dim="${esc(dim)}" data-val="${esc(v)}">${esc(s)}</a>：<span class="v">${esc(v)}</span></div><div class="j">点网站名看它对应这个网站的哪几项</div></div>${u?`<a class="lk" data-u="${esc(u)}">原网站 ↗</a>`:''}</div>`}).join(''))}
+// 进度条：联网预检 → 先探路 → 质量检查 → 出结论；查完的绿，正在查的蓝色转圈，没轮到的灰
+function stepper(k,groups,done,card,mxl,st){
+  const Q=/^(完整质量检查|逐项结果|结论$)/,base=groups.filter(g=>!Q.test(g.name)),plan=k==='setip'?['联网预检','先探路']:[];
+  const nodes=[];const last=groups[groups.length-1];
+  for(const p of plan)if(!base.some(g=>g.name.startsWith(p)))nodes.push({t:p,c:'wait',s:'等待中'});
+  const pre=nodes.splice(0);
+  base.forEach(g=>{const run=!done&&g===last;const [gk,cnt]=gsum(g,run);nodes.push({t:g.name.replace(/（.*$/,''),g:g.name,c:run?'run':gk==='info'?'ok':gk,s:!run&&g.routex?`出口 ${g.routex.ip} · ${g.routex.loc}`:run?'检查中…':cnt})});
+  // 还没出现的计划步骤排在已出现的后面
+  pre.forEach(p=>nodes.push(p));
+  const qrun=!done&&last&&Q.test(last.name)&&!card,v=card&&card.verdict,vc=v==='PASS'?'ok':v==='FAIL'?'bad':'note';
+  const m=(st||'').match(/已查完\s*(\d+\s*\/\s*\d+)/);
+  nodes.push({t:'质量检查',q:1,c:card?vc:qrun?'run':'wait',s:card?`${card.checked.filter(x=>x[1]).length}/${card.checked.length} 个网站查到`:qrun?(m?`已查完 ${m[1]} 个网站`:'查询中…'):'8 个网站'});
+  nodes.push({t:'出结论',c:card?vc:'wait',s:card?({PASS:card.warns.length?`合格，${card.warns.length} 条提醒`:'合格',FAIL:'不合格',NO_PROXY:'没走代理'}[v]||'没查出结论'):'等结果'});
+  const us=grpUser[k]||{};
+  return `<div class="stpr${card?' cmp':''}">`+nodes.map(n=>`<a class="sn ${n.c}${n.g&&us[n.g]?' on':''}" ${n.g?`data-step="${esc(n.g)}"`:n.q?'data-step="#mx"':''}><i>${n.c==='run'?'':{ok:'✓',note:'!',bad:'✗',wait:''}[n.c]||''}</i><b>${esc(n.t)}</b><span>${esc(n.s)}</span></a>`).join('')+'</div>'}
+// 12-13 用户定：色块颜色说明，免得查的时候看到黄色以为出问题
+const LEGEND=`<span class="lgd"><span><i class="sc"></i>合格</span><span><i class="sc w"></i>注意（能用，留意一下）</span><span><i class="sc r"></i>不合格</span><span><i class="sc g"></i>和多数说法不同</span><span><i class="sc p"></i>还在查</span><span><i class="sc n"></i>没查到</span></span>`;
+function vpend(groups,st,mid,lv){let cur=groups.length?groups[groups.length-1].name.replace(/（.*$/,''):'准备中';if(/^(结论|逐项结果|查了哪些网站)/.test(cur))cur=lv&&lv.ip?`查 ${lv.ip} 的质量`:'查 IP 质量';
+  const n=lv&&lv.done?lv.done.length:0,al=lv&&lv.all||8;
+  return `<div class="vc na pend"><div class="hero"><div class="badge">·</div><div style="min-width:0;flex:1"><div class="vw">检查中…</div><div class="ipb" style="font:700 22px/1.3 'Microsoft YaHei UI','Segoe UI',sans-serif">正在：${esc(cur)}</div><div class="wh">${esc((st||'').replace(/^👉 /,''))}</div></div></div>${mid}`+
+    `<div class="mxh">各网站怎么说<small>${lv?`已查完 ${n}/${al} 个网站（最后结论以查完为准）`:'先探路通过后开始查这 8 个网站'}</small>${LEGEND}</div><div class="mx">${mxgrid(lv&&lv.matrix,lv&&lv.urls,{donek:(lv&&lv.donek)||[]})}</div></div>`}
+function vcard(c,saved,mid){
+  // 12-13 用户定：合格但有提醒时，顶上仍是绿色打勾「合格」，只有下面的提醒条是黄的
+  const v=c.verdict,cls=v==='PASS'?'ok':v==='FAIL'?'bad':'na';
+  const word={PASS:'合格',FAIL:'不合格',NO_PROXY:'没走代理'}[v]||'没查出结论';
+  const n=c.checked.length,okn=c.checked.filter(x=>x[1]).length;
+  let h=`<div class="vc ${cls}"><div class="hero"><div class="badge">${{ok:'✓',note:'!',bad:'✗',na:'?'}[cls]}</div><div style="min-width:0;flex:1"><div class="vw">${esc(word)}</div><div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap"><div class="ipb">${esc(c.ip||'')}</div>${c.where?`<div class="wh${c.locb?' wlk':''}" ${c.locb?'title="点开看各网站怎么说的位置"':''}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>${esc(c.where)}${c.locb?'<span class="why">依据</span>':''}</div>`:''}</div><div class="chips">`;
+  if(saved&&saved.ok)h+=`<span class="chip s">✓ 已记为住宅 IP${saved.old?`（原来是 ${esc(saved.old)}）`:''}</span>`;
+  if(saved&&saved.ok===false)h+=`<span class="chip f">没记下</span>`;
+  if(n)h+=`<span class="chip">${okn}/${n} 个网站查到</span>`;
+  if(c.seconds!=null)h+=`<span class="chip">用时 ${esc(c.seconds)} 秒</span>`;
+  if(c.fails.length)h+=`<span class="chip f gocalls" style="cursor:pointer">${c.fails.length} 项不合格</span>`;
+  if(c.warns.length)h+=`<span class="chip w gocalls" style="cursor:pointer">${c.warns.length} 条提醒</span>`;
+  c.more.forEach(([nm,u])=>h+=`<a class="chip lk" data-u="${esc(u)}" title="还可以自己去看">${esc(nm)} ↗</a>`);   // 12-13：原来在卡底的「还可以自己看」挪到这里，省一行
+  h+=`</div></div></div>`;
+  const cl=(m,f)=>{const i=m.indexOf('　'),site=i>0?m.slice(0,i):'',t=i>0?m.slice(i+1):m;return `<div class="call${f?' f':''}">${site?`<b>${sl(c.urls,site)}</b>　`:''}${esc(t)}</div>`};
+  // 12-13 用户定：提醒/不合格放在最上面（结论下面、进度条上面）
+  if(c.fails.length||c.warns.length)h+=`<div class="calls" id="calls">${c.fails.map(m=>cl(m,1)).join('')}${c.warns.map(m=>cl(m,0)).join('')}</div>`;
+  h+=mid||'';
+  if(c.matrix.length){h+=`<div class="mxh">各网站怎么说<small>点色块看详情和原网站</small>${LEGEND}</div><div class="mx" data-ip="${esc(c.ip||'')}">`+mxgrid(c.matrix,c.urls,{rt:1,donek:{includes:k=>!(c.retrying||[]).includes(k)}})+'</div>'}
+
+
+  return h+'</div>';
+}
+// 12-13 用户定：每一格从一开始就按「会有哪几个网站回答」占好位置，查的时候只往里填，查完和查的时候一模一样，不跳
+// 还没查到 = 空心虚线（不用颜色）；灰色只表示「这个网站说法和多数不一样」；查完了也没拿到 = 空心实线「没查到」
+const DIM_SITES={'住宅还是机房':['ip-api','ipinfo','iping','ip.net.coffee','IP2Location','IPPure','IPinfo.CV'],'原生还是广播':['iping','ip.net.coffee','IPPure'],
+  '代理 / VPN':['ip-api','ipinfo','Scamalytics','iping','ip.net.coffee','IP2Location'],'纯净度 / 欺诈分':['Scamalytics 欺诈分','ip.net.coffee 评分','IPPure 系数','IP2Location 欺诈分','IPinfo.CV 安全分','iping 威胁'],
+  '人机流量（机器占比 %）':['ip.net.coffee','IPPure'],'国家':['ip-api','ipinfo','IP2Location','IPinfo.CV','Scamalytics'],'时区':['ip-api','IP2Location','IPinfo.CV','ipinfo'],
+  '实际使用公司':['ip-api','ipinfo','ip.net.coffee','IP2Location','IPinfo.CV 登记']};
+const COUNT_DIM={'住宅还是机房':'机房','原生还是广播':'广播','代理 / VPN':'代理'};
+const S2K={ipapi:'ip-api',ipinfo:'ipinfo',ipinfocv:'ipinfocv',scamalytics:'scamalytics',iping:'iping',ipnetcoffee:'coffee',ip2location:'ip2location',ippure:'ippure'};
+function slotKey(s){return S2K[String(s).split(/[ \u3000]/)[0].toLowerCase().replace(/[^a-z0-9]/g,'')]||''}
+const FILLT={},IPSEL={};
+function fresh(dim,s,live){const key=dim+'|'+s,now=Date.now();if(!(key in FILLT))FILLT[key]=live&&!live.rt?now:0;const age=now-FILLT[key];return age<1600?` new" style="--nd:-${age}ms`:''}
+// 12-13 用户定：鼠标放到某个小点上，同一格里对应的那一行一起高亮（反过来放到那一行上，小点也高亮）；每秒刷新也保持
+// 12-13：色块的「网站：值」提示单独浮在最上层，靠边时自动挪进窗口，长了换行（不会被格子边缘裁掉）
+function tipShow(el){let t=$('sctip');if(!t){t=document.createElement('div');t.id='sctip';document.body.appendChild(t)}
+  t.textContent=el.dataset.v;t.style.display='block';const r=el.getBoundingClientRect(),w=t.offsetWidth,h=t.offsetHeight;
+  let x=r.left+r.width/2-w/2;x=Math.max(8,Math.min(x,innerWidth-w-8));let y=r.top-h-6;if(y<8)y=r.bottom+6;t.style.left=x+'px';t.style.top=y+'px'}
+function tipHide(){const t=$('sctip');if(t)t.style.display='none'}
+document.addEventListener('mouseover',e=>{const el=e.target.closest&&e.target.closest('.sc[data-v]');if(el)tipShow(el);else tipHide()});
+let HOV=null;
+function hovApply(){document.querySelectorAll('#detail .tl .hl').forEach(e=>e.classList.remove('hl'));if(!HOV)return;
+  const t=[...document.querySelectorAll('#detail .tl')].find(e=>e.querySelector('.tt2')&&e.querySelector('.tt2').firstChild.textContent===HOV.dim);
+  if(t)t.querySelectorAll('[data-site]').forEach(e=>{if(e.dataset.site===HOV.site)e.classList.add('hl')})}
+document.addEventListener('mouseover',e=>{const el=e.target.closest&&e.target.closest('#detail .tl [data-site]');const t=el&&el.closest('.tl');
+  const n=el&&t?{dim:t.querySelector('.tt2').firstChild.textContent,site:el.dataset.site}:null;
+  if(JSON.stringify(n)!==JSON.stringify(HOV)){HOV=n;hovApply()}});
+const SHORT={'ip-api':'ip-api',ipinfo:'ipinfo',iping:'iping',coffee:'coffee',ip2location:'IP2L',ippure:'IPPure',ipinfocv:'CV',scamalytics:'Scam'};
+let ERRS={};
+function chip(s,cls,v,dim,live){
+  // 12-13 用户定：这个网站在这一格对应的项目里有「提醒」→ 色块变黄，有「不合格」→ 变红（和上面的提醒条对得上）
+  let note='';if(cls!=='p'&&cls!=='n'&&DIM_LBL[dim]){const sts=DR.items.filter(i=>sameSite(i.site,s)&&DIM_LBL[dim].test(i.label)).map(i=>i.status);
+    if(sts.includes('fail')){cls='r';note='（不合格）'}else if(sts.includes('warn')){cls='w';note='（有提醒）'}}
+  const rt=cls==='n'&&live&&live.rt;const z=cls==='p'?(live&&live.rt?'正在重查…':'还在查'):cls==='n'?'没查到'+(ERRS[srcKey(s)]?'：'+ERRS[srcKey(s)]:'')+(rt?'。点一下重新查':''):v+note;return `<span class="sc ${cls}${rt?' rt':''}${(cls!=='p'&&cls!=='n')?fresh(dim,s,live):''}" data-site="${esc(s)}" data-v="${esc(s)}：${esc(z)}">${esc(SHORT[srcKey(s)]||s)}</span>`}
+function tile(x,urls,live){
+  const dim=String(x.dim||''),V=x.values||{},row=!!x.status;
+  const slots=[...(DIM_SITES[dim]||[]),...Object.keys(V).filter(k=>!(DIM_SITES[dim]||[]).includes(k))];
+  const stOf=s=>s in V?'has':live&&!(live.donek||[]).includes(slotKey(s))?'pend':'none';
+  const has=slots.filter(s=>stOf(s)==='has'),pend=slots.filter(s=>stOf(s)==='pend').length;
+  const st=row?(x.status==='fail'?'bad':x.status==='warn'?'note':x.status==='ok'?'ok':'info'):'wait';
+  const pill=row?{ok:'合格',note:'注意',bad:'不合格',info:'参考'}[st]:pend?'待查':'没查到';
+  const more=pend?`，还有 ${pend} 个网站在查`:'';
+  let body='';
+  if(COUNT_DIM[dim]){   // 几个网站里有几个说是机房：一格一个网站，红 = 说是
+    const what=COUNT_DIM[dim],yes=v=>{const t=String(v);return t.includes(what)&&!/^(非|无|否)/.test(t)};
+    const cm=String(x.count||'').match(/^(\d+)/),k=cm?+cm[1]:has.filter(s=>yes(V[s])).length,good=dim.includes('还是')?dim.split(/还是/)[0]:'没有代理';
+    body=`<div class="big">${has.length?(k?`${k} 个网站说是${esc(what)}`:esc(good)):'等结果…'}</div><div class="scs">${slots.map(s=>{const z=stOf(s);return chip(s,z==='has'?(yes(V[s])?'r':''):z==='pend'?'p':'n',V[s],dim,live)}).join('')}</div><div class="cap">${has.length?`${k}/${has.length} 站说是${esc(what)}`:'还没有网站回答'}${more}</div>`;
+  }else if(/%/.test(dim)){   // 百分比：横条，灰线 = 30% 合格线
+    body=`<div class="bars">`+slots.map(s=>{const z=stOf(s),v=V[s];if(z!=='has')return `<div class="bar ${z}"><span><a class="lk" data-site="${esc(s)}">${esc(s)}</a></span><div class="tr"></div><span class="v${z!=='pend'&&live&&live.rt?' rt':''}" ${z!=='pend'&&live&&live.rt?`data-site="${esc(s)}"`:''} title="${z==='pend'?(live&&live.rt?'正在重查…':'还在查'):'没查到'+(ERRS[srcKey(s)]?'：'+ERRS[srcKey(s)]:'')+(live&&live.rt?'。点一下重新查':'')}">${z==='pend'?'…':live&&live.rt?'没查到 ↻':'没查到'}</span></div>`;
+      const c=v<30?'':v<50?'w':'r';return `<div class="bar"><span><a class="lk" data-site="${esc(s)}">${esc(s)}</a></span><div class="tr"><b class="${c}" style="width:${Math.min(100,v)}%"></b><i class="th" style="left:30%"></i></div><span class="v">${esc(v)}%</span></div>`}).join('')+`</div><div class="cap" style="margin-top:6px">灰线是 30%：都在线左边算合格${more}</div>`;
+  }else{   // 其它：多数说法放大，一格一个网站（灰 = 说法和多数不一样）
+    // 12-13 修：同一家公司常有几种写法（「Verizon Business / VERIZON / Verizon」），按「/」拆开、忽略大小写，
+    // 任意一段相同或一段是另一段的开头词（Verizon ⊂ Verizon Business）就算同一说法，免得被标灰
+    const pt=v=>String(v).split(/\s+\/\s+/).map(t=>t.trim().toLowerCase()).filter(Boolean);
+    const agree=(x,y)=>pt(x).some(p=>pt(y).some(q=>p===q||p.startsWith(q+' ')||q.startsWith(p+' ')));
+    const sc0=has.map(s=>({v:String(V[s]),n:has.filter(t=>agree(V[s],V[t])).length})).sort((a,b)=>b.n-a.n||a.v.length-b.v.length)[0];
+    const top=sc0&&[sc0.v,sc0.n];
+    const sc=/纯净|欺诈/.test(dim);
+    body=sc?`<div class="big" style="font-size:15px">${slots.length} 个网站打分</div><div class="scs">${slots.map(s=>{const z=stOf(s);return chip(s,z==='has'?'':z==='pend'?'p':'n',V[s],dim,live)}).join('')}</div><div class="cap">${has.length}/${slots.length} 个已打分${more}</div>`
+      :`<div class="big">${top?esc(top[0]):'等结果…'}</div><div class="scs">${slots.map(s=>{const z=stOf(s);return chip(s,z==='has'?(agree(V[s],top[0])?'':'g'):z==='pend'?'p':'n',V[s],dim,live)}).join('')}</div><div class="cap">${top?`${top[1]}/${has.length} 个网站这么说`:'还没有网站回答'}${more}</div>`;
+  }
+  const sv='';   // 12-13 预览：网站名直接写在色块上，值放到鼠标悬停的小框里，不再每个网站一行
+  return `<div class="tl ${st}" ${row?`data-dim="${esc(dim)}"`:''}><div class="tt2">${esc(dim)}<span class="pill${row?'':' o'}">${pill}</span></div>${body}${sv}</div>`;
+}
+// 12-13 预览（用户定方向）：每天检查结果页也做成查 IP 那样：结论卡在上 + ①–⑥ 进度 + 每段一格色块（一项一个块）
+// 12-13 按本机真实检查项逐个起的短名（先精确，认不出再用下面的关键词）
+const DEX=[[/^桌面版会走代理|^桌面版只靠系统代理/,'桌面连接'],[/Claude 程序的连接都按规则走住宅/,'程序走住宅'],[/90 秒内没有去海外的直连|没看到 Claude 的连接/,'没有直连'],[/^本地程序实测没开始/,'没开始'],[/木马/,'木马特征'],[/HTTPS 证书/,'HTTPS 证书'],[/根证书/,'根证书'],[/驱动/,'驱动'],[/winlogon/i,'登录组件'],[/门铃/,'门铃'],[/自动修复任务/,'修复任务'],[/别的程序在放行/,'偷偷放行'],[/^电脑能上网/,'能上网'],[/^代理能连出去/,'代理连通'],[/虚拟网卡（TUN）/,'TUN'],[/自动设置路由/,'自动路由'],[/严格路由/,'严格路由'],[/Clash 系统服务/,'系统服务'],
+ [/系统代理没有被别的软件占用|占用/,'代理占用'],[/^系统代理/,'系统代理'],[/运行模式/,'规则模式'],[/别的虚拟网卡/,'别的网卡'],[/别的代理\/VPN/,'别的代理'],[/Tailscale/,'Tailscale'],
+ [/锁没断过|锁断过|锁有没有断过/,'锁有没有断'],[/防火墙/,'防火墙'],[/放行 Clash/,'放行规则'],[/偷偷放行/,'偷偷放行'],[/手动关掉/,'没被关掉'],[/断网开关/,'断网开关'],[/开机自启|自启/,'开机自启'],
+ [/海外 UDP 拒绝/,'UDP 规则'],[/最后两条/,'兜底规则'],[/规则 \d+ 条/,'规则顺序'],[/find-process|认出是哪个程序/,'认程序'],[/规则集/,'规则集'],[/扩展配置/,'扩展配置'],
+ [/GLOBAL 没有选直连|GLOBAL 选了直连|GLOBAL 选的是直连/,'没选直连'],[/GLOBAL/,'GLOBAL'],[/按规则模拟/,'模拟走向'],[/住宅节点/,'住宅节点'],[/记住选择/,'记住选择'],
+ [/Clash 里.*IPv6/,'Clash IPv6'],[/本地 IPv6/,'本地 IPv6'],[/不走代理时 IPv6/,'IPv6 出不去'],[/网卡.*IPv6/,'网卡 IPv6'],[/交给了 Clash|假地址/,'DNS 假地址'],[/Clash DNS|Clash 的 DNS/,'Clash DNS'],
+ [/^BrowserLeaks：DNS/,'BL DNS'],[/^IPPure：DNS/,'IPPure DNS'],[/^net\.coffee.*DNS/,'coffee DNS'],[/^BrowserLeaks：WebRTC/,'BL WebRTC'],[/^IPPure：WebRTC/,'IPPure RTC'],[/^net\.coffee：WebRTC/,'coffee RTC'],
+ [/桌面版现有连接/,'桌面连接'],[/出口 IP 在海外/,'出口在海外'],[/^能打开 Google/,'Google'],[/^能打开 Claude/,'Claude'],[/Claude 的 UDP/,'Claude UDP'],[/^Claude 会走代理/,'走代理'],
+ [/代替 Claude 先走一遍/,'探路'],[/^Chrome 探路通过|^探路通过/,'探路出口'],[/记下的住宅 IP 一样|是记下的住宅 IP/,'住宅 IP'],[/时区/,'时区'],[/系统地区/,'系统地区'],
+ [/实际发给网站的语言/,'发出语言'],[/Chrome 语言/,'语言'],[/安全 DNS/,'安全 DNS'],[/能改代理的 Chrome 插件/,'代理插件'],[/WebRTC Network Limiter|WebRTC 插件/,'RTC 插件'],
+ [/现在去 Google\/Claude 的连接/,'现有连接'],[/上次实测通过时一样/,'没变化'],[/Windows 定位/,'系统定位'],[/读取位置|Chrome 定位/,'网页定位'],[/Chrome 的出口和代理出口/,'出口一致'],
+ [/WebRTC 没有露出真实 IP/,'WebRTC'],[/探路网页 DNS/,'探路 DNS'],[/0 条直连/,'0 直连'],[/Claude 页面期间/,'Claude 中'],[/无插件浏览器/,'裸测 RTC'],[/整台电脑都不会漏/,'整机 RTC']];
+const DSH=[[/无插件|裸测/,'裸测WebRTC'],[/插件/,'WebRTC插件'],[/探路|cloudflare/i,'探路'],[/自启/,'开机自启'],[/交给了 Clash|假地址/,'DNS假地址'],[/Clash 的 DNS/,'Clash DNS'],[/TUN/,'TUN'],[/自动路由/,'自动路由'],[/严格路由/,'严格路由'],[/系统代理/,'系统代理'],[/服务/,'系统服务'],[/全局|规则模式|模式/,'规则模式'],[/Tailscale/,'Tailscale'],[/别的代理|VPN/,'别的代理'],
+ [/断网开关/,'断网开关'],[/自启/,'开机自启'],[/find-process|程序规则/,'程序规则'],[/扩展配置|订阅/,'扩展配置'],[/模拟/,'模拟走向'],[/记住选择/,'记住选择'],[/自动选择|故障转移|出口组/,'出口组'],[/规则/,'规则顺序'],[/节点/,'节点'],
+ [/IPv6/,'IPv6'],[/安全 DNS/,'安全DNS'],[/泄露测试/,'DNS测试'],[/DNS/,'DNS'],[/WebRTC/,'WebRTC'],[/UDP/,'UDP'],[/探路|cloudflare/i,'探路'],[/住宅 IP/,'住宅IP'],[/时区|地区/,'时区地区'],[/连接|直连/,'现有连接'],
+ [/语言/,'语言'],[/Windows 定位/,'系统定位'],[/定位/,'Chrome定位'],[/插件/,'插件'],[/Google/,'Google'],[/Claude/,'Claude']];
+function dshort(t){t=String(t).replace(/^[A-H]\d+ /,'');for(const [r,l] of DEX)if(r.test(t))return l;for(const [r,l] of DSH)if(r.test(t))return l;return t.replace(/[（(].*$/,'').slice(0,5)}
+const DSTEP={a:'Clash 设置',guard:'断网开关',route:'走哪条路',leak:'防漏 IP',ip:'出口 IP',chrome:'Chrome',browser:'Chrome'};
+let DDAY=[],DWAS=false,DFIN=0;
+function dsecs(){   // 12-14：查完后进度条那一行改写用时，结论卡查时和查完一样高
+  const q=sec('quick'),b=sec('browser'),t=(+(q&&q.secs)||0)+(+(b&&b.secs)||0),f=x=>x>=60?Math.floor(x/60)+' 分 '+Math.round(x%60)+' 秒':Math.round(x)+' 秒';
+  return `查完了${q&&q.time?'（'+esc(q.time.slice(0,5))+' 开始）':''}${t?' · 用时 '+f(t):''} · 点下面色块看每一项`}
+function dailyCard(){
+  const d=(S&&S.daily)||[],m=Object.fromEntries(d.map(r=>[r.id,r])),qb=S&&(S.busy==='quick'||S.busy==='browser'||S.dbusy);
+  const six=['a','guard','route','leak','ip',m.browser?'browser':'chrome'];
+  const W={bad:0,note:1,ok:2,info:3};
+  const dd=r=>{const seen={},out=[];r.items.forEach(i=>{const t=i[1];if(t in seen){if((W[i[0]]??9)<(W[out[seen[t]][0]]??9))out[seen[t]]=i}else{seen[t]=out.length;out.push(i)}});return {...r,items:out}};
+  const rows=six.map(id=>m[id]?dd(m[id]):{id,st:qb?'wait':'',text:qb?'排队中':'还没查',items:[]});
+  // 12-14 用户报：网络那一半做完、Chrome 那一半还没开始的一两秒里会突然显示「全部合格」→ 每天检查没结束前 ⑥ 一直算排队/检查中
+  const dl=S&&S.dbusy;if(dl&&!m.browser){const i=rows.findIndex(r=>r.id==='chrome');if(i>=0)rows[i]={...rows[i],st:'wait',text:'排队中'}}
+  DDAY=rows;
+  const nm=id=>(DAILY.find(x=>x[0]===id)||[])[2]||id;
+  // 12-14 用户定：检查提前做完时，进度条先走到 100%（约 1 秒）再出结果，不直接跳
+  let run0=!!dl||rows.some(r=>r.st==='run'||r.st==='wait');
+  if(run0)DWAS=true;else if(DWAS){DWAS=false;DFIN=Date.now();setTimeout(()=>{if(view==='quick'||view==='browser')renderDetail()},1000)}
+  const fin=!run0&&Date.now()-DFIN<1000;
+  const run=run0||fin,bad=rows.filter(r=>r.st==='bad').length,doneN=rows.filter(r=>/^(ok|note|bad)$/.test(r.st)).length;
+  const warns=[],fails=[];rows.forEach(r=>r.items.forEach(i=>{if(i[0]==='note')warns.push([r,i]);if(i[0]==='bad')fails.push([r,i])}));
+  const cls=run?'na pend':bad?'bad':doneN<6?'na':'ok',word=run?'检查中…':bad?'不合格':doneN<6?'没查全':'合格';
+  const cur=rows.find(r=>r.st==='run');
+  // 12-13 用户定：先探路的路线图放进结论卡最上面（一行）
+  let RT=null,RX=null;for(const kk of (S&&S.busy==='quick'?['quick']:['quick','browser'])){   // 网络检查进行中不拿上一次 Chrome 检查的旧路线
+    const z=sec(kk);if(z)for(const l of z.lines){if(l[0]==='route')try{RT=JSON.parse(l[1])}catch(e){}if(l[0]==='routex')try{RX=JSON.parse(l[1])}catch(e){}}}
+  const rtl=RT?`<div class="rtl" title="Claude 走这条路（用 ${esc(RT.probe||'')} 代替 Claude 探的路，不碰 Claude）"><span class="n"><b>你的电脑</b></span>`+RT.hops.map(([t,v])=>`<i>→</i><span class="n"><b>${esc(t)}</b>${esc(v)}</span>`).join('')+`<i>→</i>`+(RX?`<span class="n ex"><b>出口</b>${esc(RX.ip||'')} · ${esc(RX.loc||'')}</span>`:`<span class="n wt"><b>出口</b>${run?'探路中…':'?'}</span>`)+`</div>`:run?`<div class="rtl"><span class="n"><b>你的电脑</b></span><i>→</i><span class="n wt"><b>路线</b>探路后显示…</span></div>`:'';   // 12-14 用户报：结论卡先矮后高，路线没出来时先占一行
+  let h=`<div class="vc ${cls}" id="dcard"><div class="hero"><div class="badge">${run?'·':{ok:'✓',bad:'✗',na:'?'}[cls]}</div><div style="min-width:0;flex:1"><div class="vw">${word}</div>`+
+    `<div class="ipb" style="font:700 22px/1.3 'Microsoft YaHei UI','Segoe UI',sans-serif">${run?`正在：${esc(cur?nm(cur.id).replace(/^\S+ /,''):fin?'汇总结果':'准备中')}`:bad?`${bad} 段有问题，先按红色的改`:doneN<6?'有几段没查到，再查一次':'这台电脑能放心用 Claude'}</div>${rtl}${run&&!fin&&S.status&&S.dpct==null?`<div class="wh" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%">${esc(S.status.replace(/^👉 /,''))}</div>`:''}${run&&(S.dpct!=null||fin)?`<div class="dpw"><div class="dpb"><i style="width:${fin?100:S.dpct}%"></i></div><div class="dpt">${fin?'查完了，正在出结果…':`大约完成 ${S.dpct}%，`}${fin?'':S.deta>0?`还要约 ${S.deta>=60?Math.floor(S.deta/60)+' 分 '+(S.deta%60)+' 秒':S.deta+' 秒'}`:'快好了…'}</div></div>`:!run&&doneN?`<div class="dpw"><div class="dpt" style="color:#6b7385">${dsecs()}</div></div>`:''}`+
+    (!run&&(doneN<6||fails.length||warns.length)?`<div class="chips">`:'<div class="chips" style="display:none">')+`<span class="chip">${doneN}/6 段查完</span>${fails.length?`<span class="chip r gocalls" style="cursor:pointer">${fails.length} 项不合格</span>`:''}${warns.length?`<span class="chip w gocalls" style="cursor:pointer">${warns.length} 条提醒</span>`:''}</div></div></div>`;
+  if(fails.length||warns.length)h+=`<div class="calls" id="calls">${fails.map(([r,i])=>`<div class="call f"><b>${esc(nm(r.id).slice(0,1))}</b>　${esc(i[1])}</div>`).join('')}${warns.map(([r,i])=>`<div class="call"><b>${esc(nm(r.id).slice(0,1))}</b>　${esc(i[1])}</div>`).join('')}</div>`;
+  // 12-14 用户定：查完后进度条和下面 6 格重复，收起来（查的时候照常显示）
+  h+='<div class="stpr d6">'+rows.map((r,n)=>{const c=r.st==='run'?'run':r.st==='wait'||!r.st?'wait':r.st==='bad'?'bad':r.st==='note'?'ok':r.st==='ok'?'ok':'note';
+    const okn=r.items.filter(i=>i[0]==='ok').length,jn=r.items.filter(i=>i[0]!=='info').length;
+    return `<a class="sn ${c}" data-dd="${n}"><i>${c==='run'?'':{ok:'✓',note:'!',bad:'✗',wait:''}[c]||''}</i><b>${'①②③④⑤⑥'[n]} ${esc(DSTEP[r.id])}</b><span>${r.st==='run'?'检查中…':r.st==='wait'?'排队中':!r.st?'还没查':jn?`${okn}/${jn} 项合格`:esc(r.text)}</span></a>`}).join('')+'</div>';
+  h+=`<div class="mxh">每一段查了什么<small>点色块看详情</small>${LEGEND.replace(/<span><i class="sc g"><\/i>和多数说法不同<\/span>/,'')}</div><div class="mx d3">`+rows.map((r,n)=>dtile(r,n,nm(r.id))).join('')+'</div></div>';
+  return h}
+// 12-14 用户定：每段要查哪几项一开始就全部占好位（按本机真实检查的清单），查到哪项填哪格，不会查完才多出来；
+// 整段查完后还空着的（这台电脑没有这一项，比如没装 Tailscale）就去掉
+const DPLAN={a:['能上网','代理连通','TUN','自动路由','严格路由','系统服务','系统代理','规则模式','别的代理','别的网卡','代理占用','Tailscale'],
+ guard:['防火墙','放行规则','偷偷放行','没被关掉','断网开关','锁有没有断','开机自启'],
+ route:['UDP 规则','兜底规则','规则顺序','认程序','规则集','扩展配置','没选直连','模拟走向','住宅节点','记住选择','GLOBAL'],
+ leak:['Clash IPv6','本地 IPv6','IPv6 出不去','网卡 IPv6','DNS 假地址','UDP','Clash DNS','3 站 DNS'],
+ ip:['桌面连接','出口在海外','Google','探路','Claude','Claude UDP','住宅 IP','时区','系统地区'],
+ browser:['语言','安全 DNS','代理插件','RTC 插件','现有连接','没变化','系统定位','网页定位','探路','出口一致','发出语言','WebRTC','探路 DNS','0 直连','Claude 中','3 站 RTC','3 站 DNS','裸测 RTC','整机 RTC']};
+DPLAN.chrome=DPLAN.browser;
+// 12-14 用户定：断网开关守护检查也做成结论卡 + 一项一个小色块（和每天检查一样，点色块看详情）
+DPLAN.guardx=['防火墙','放行规则','偷偷放行','修复任务','门铃','断网开关'];
+DPLAN.deepx=['木马特征','HTTPS 证书','根证书','驱动','登录组件'];
+DPLAN.localx=['探路','程序走住宅','没有直连'];   // 「走代理」合在「探路」里   // 12-14 预览：本地程序实测也做成结论卡 + 色块   // 12-14 用户定：电脑安全检查也一样
+function guardCard(){return itemCard('guard','guardx','断网开关守护检查（要管理员）','断网开关在工作','正在查断网开关','断网开关在工作')}
+function localCard(){
+  // 小字：Claude 走的路 + 90 秒看到多少连接
+  const x=sec('local'),sub=[];
+  if(x&&x.done){let hops=null,ex=null,wt='';
+    for(const [kind,a,b] of x.lines){try{if(kind==='route')hops=JSON.parse(a).hops;if(kind==='routex')ex=JSON.parse(a)}catch(e){}if(/90 秒内没有去海外的直连|没看到 Claude 的连接/.test(a)&&b)wt=String(b).replace(/，去海外的都走了住宅出口$/,'')}
+    if(hops)sub.push('路线：你的电脑 → '+hops.map(h=>h[1]).join(' → ')+(ex&&ex.ip?` → ${ex.ip}（${ex.loc||''}）`:''));
+    if(wt)sub.push(/^看到/.test(wt)?'90 秒里'+wt+'，去海外的都走了住宅':wt)}
+  return itemCard('local','localx','本地程序实测（Claude 桌面版 / 命令行版）','Claude 程序也走住宅 IP','正在看 Claude 程序走哪条路','能用','每天检查全部通过后，回首页点「本地程序实测（可选）」',sub)}
+function deepCard(){return itemCard('deep','deepx','电脑安全检查（要管理员，只看不删）','电脑干净，没发现木马和假证书','正在查电脑干不干净','能用')}
+// 12-14 用户定：封号排查也做成结论卡 + 色块（每一段一块，点开看全文）
+let BANS=[];
+function banCard(){
+  const x=sec('ban'),busy=S&&S.busy==='ban';const secs=[];let cur=null,verd=null;
+  if(x)for(const [kind,a,b] of x.lines){if(kind==='head'){cur={name:String(a),text:[],kinds:[]};secs.push(cur);continue}
+    if(!cur){cur={name:'结论',text:[],kinds:[]};secs.push(cur)}
+    if(cur.name==='结论'&&/^(ok|bad|note)$/.test(kind)&&!verd)verd=[kind,String(a),String(b||'')];
+    cur.kinds.push(kind);cur.text.push(kind==='raw'?String(a):String(a)+(b?'：'+b:''))}
+  const st=busy||(x&&!x.done)?'run':!x?'':verd?verd[0]:'na';
+  const cls=st==='run'?'na pend':st==='ok'?'ok':st==='bad'?'bad':'na';
+  const word={run:'检查中…',ok:'没找到代理漏的证据',bad:'找到直连证据',note:'日志不够，查不全',na:x?'没查成':'还没查','':'还没查'}[st];
+  // 12-14：结论那句很长，大字只放第一句，其余放小字
+  const v1=verd?verd[1]:'',cut=v1.indexOf('。'),first=cut>0&&cut<v1.length-1?v1.slice(0,cut+1):v1,rest=cut>0&&cut<v1.length-1?v1.slice(cut+1):'';
+  const head=st==='run'?'正在读日志':verd?first:x?'没查成':'点右上角「开始检查」，选大概什么时候被封的';
+  const sub=[rest,verd&&verd[2]].filter(Boolean).join(' ');
+  let h=`<div class="vc ${cls}" id="dcard"><div class="hero"><div class="badge">${st==='run'?'·':{ok:'✓',bad:'✗',na:'?'}[cls]}</div><div style="min-width:0;flex:1"><div class="vw">${word}</div><div class="ipb" style="font:700 19px/1.4 'Microsoft YaHei UI','Segoe UI',sans-serif">${esc(head)}</div>`+
+    (sub&&st!=='run'?`<div class="wh" style="white-space:normal;line-height:1.6">${esc(sub)}</div>`:'')+`</div></div>`;
+  BANS=secs.filter(c=>c.name!=='结论'&&c.text.join('').trim());
+  if(BANS.length){
+    const col=c=>/直连证据/.test(c.name)?(st==='bad'?'r':st==='ok'?'':'g'):/覆盖/.test(c.name)?(st==='note'?'w':''):'g';
+    h+=`<div class="mxh">日志里查了什么<small>点色块看那一段的全文</small><span class="lgd"><span><i class="sc"></i>没问题</span><span><i class="sc r"></i>找到问题</span><span><i class="sc w"></i>不全</span><span><i class="sc g"></i>说明</span></span></div><div class="mx d1"><div class="tl ${cls==='bad'?'bad':cls==='ok'?'ok':'wait'}"><div class="scs bans">`+
+      BANS.map((c,i)=>`<span class="sc ${col(c)}" data-ban="${i}" data-v="${esc(c.name)}：点开看">${esc(c.name)}</span>`).join('')+`</div></div></div>`}
+  return h+'</div>'}
+function banShow(i){const c=BANS[i];if(c)drShow(esc(c.name),'',`<pre style="white-space:pre-wrap;font:12.5px/1.6 'Microsoft YaHei UI',sans-serif;margin:0">${esc(c.text.join('\n'))}</pre>`)}
+function itemCard(k,pid,title,okHead,runHead,noteHead,idleHead,subs){
+  const x=sec(k),busy=S&&S.busy===k,its=[];
+  if(x)x.lines.forEach(([kind,a,b])=>{if(/^(ok|bad|note|info)$/.test(kind))its.push([kind,String(a),b||''])});
+  const ks=its.map(i=>i[0]),st=busy||(x&&!x.done)?'run':!x?'':x.skipped?'na':ks.includes('bad')?'bad':ks.includes('note')?'note':ks.includes('ok')?'ok':'na';
+  const r={id:pid,st,text:st==='run'?'检查中…':'',items:its};DDAY=[r];
+  const bad=its.filter(i=>i[0]==='bad').length,warn=its.filter(i=>i[0]==='note').length;
+  const cls=st==='run'?'na pend':st==='bad'?'bad':st==='ok'||st==='note'?'ok':'na';
+  const word=st==='run'?'检查中…':st==='bad'?'不合格':st==='ok'||st==='note'?'合格':x?'没查成':'还没查';
+  const head=st==='run'?runHead:st==='bad'?`${bad} 项不对，看红色的那一块`:st==='ok'?okHead:st==='note'?`${noteHead}，${warn} 条提醒`:x?(its[0]?its[0][1]:'没查成'):idleHead||'点右上角「开始检查」（要点一次 Windows 的「是」）';
+  let h=`<div class="vc ${cls}" id="dcard"><div class="hero"><div class="badge">${st==='run'?'·':{ok:'✓',bad:'✗',na:'?'}[cls]}</div><div style="min-width:0;flex:1"><div class="vw">${word}</div><div class="ipb" style="font:700 22px/1.3 'Microsoft YaHei UI','Segoe UI',sans-serif">${esc(head)}</div>`+
+    (st==='run'&&S.status&&!/^(等你点「是」|👉)/.test(S.status)?`<div class="wh">${esc(S.status.replace(/^👉 /,''))}</div>`:'')+(st!=='run'&&subs&&subs.length?subs.map(t=>`<div class="wh" style="white-space:normal;line-height:1.6">${esc(t)}</div>`).join(''):'')+`</div></div>`;   // 要点「是」的提示上面黄条已经有了
+  const calls=its.filter(i=>i[0]==='bad'||i[0]==='note');
+  if(calls.length&&st!=='run')h+=`<div class="calls" id="calls">${calls.map(i=>`<div class="call${i[0]==='bad'?' f':''}">${esc(i[1])}${i[2]?'　'+esc(i[2]):''}</div>`).join('')}</div>`;
+  h+=`<div class="mxh">查了什么<small>点色块看详情</small>${LEGEND.replace(/<span><i class="sc g"><\/i>和多数说法不同<\/span>/,'')}</div><div class="mx d1">`+dtile(r,0,title)+'</div></div>';
+  return h}
+function dtile(r,n,name){
+  const st={ok:'ok',note:'note',bad:'bad'}[r.st]||'wait',pill={ok:'合格',note:'注意',bad:'不合格',run:'检查中',wait:'排队',na:'没查到',stop:'没查'}[r.st]||'还没查';
+  // 12-14 用户定：同一件事合成一块（3 个网站测同一项、探路的几步），一行 4 块，格子不再拉得很长
+  const GRP={'BL WebRTC':'3 站 RTC','IPPure RTC':'3 站 RTC','coffee RTC':'3 站 RTC','BL DNS':'3 站 DNS','IPPure DNS':'3 站 DNS','coffee DNS':'3 站 DNS','走代理':'探路','探路':'探路','探路出口':'探路'};
+  const bk=[],by={};r.items.forEach((i,j)=>{if(i[0]==='info')return;const l=dshort(i[1]),g=GRP[l]||l;if(!by[g]){by[g]={l:GRP[l]||l,its:[]};bk.push(by[g])}by[g].its.push([i,j])});
+  const W2={bad:0,note:1,ok:2};
+  const plan=DPLAN[r.id]||[],live=r.st==='run'||r.st==='wait'||!r.st||(r.id==='chrome'&&S&&S.dbusy)||(S&&S.busy==='quick');   // 12-14：网络检查做完前不去掉空位（「锁有没有断」最后才出）
+  const slots=[...plan.map(l=>by[l]||l),...bk.filter(b=>!plan.includes(b.l))].filter(x=>typeof x!=='string'||live);
+  const chips=slots.map(b=>{if(typeof b==='string')return `<span class="sc ${r.st?'p':'n'}" data-v="${esc(b)}：${r.st?'还在查':'还没查'}">${esc(b)}</span>`;
+    const w=b.its.reduce((a,[i])=>(W2[i[0]]??3)<(W2[a]??3)?i[0]:a,'ok');
+    return `<span class="sc ${{ok:'',note:'w',bad:'r'}[w]??'g'}" data-dd="${n}" data-di="${b.its.map(x=>x[1]).join(',')}" data-v="${b.its.map(([i])=>esc(i[1])+(i[2]?'：'+esc(i[2]):'')).join('&#10;')}">${esc(b.l)}</span>`});
+  const todo=[];
+  const okn=r.items.filter(i=>i[0]==='ok').length,wn=r.items.filter(i=>i[0]==='note').length,bn=r.items.filter(i=>i[0]==='bad').length;
+  const big=r.st==='note'?`能用，${wn} 条提醒`:r.st==='bad'?`${bn} 项不合格`:(r.st==='na'||r.st==='stop')&&r.text?esc(r.text):'';   // 12-14 用户报：查的时候每块多一行「正在查…」，查完去掉，整页先高后矮；右上角小标签已写「检查中 / 排队」，这行只在有问题时出
+  return `<div class="tl ${st==='wait'?'wait':st}" data-dd="${n}"><div class="tt2">${esc(name)}<span class="pill${st==='wait'?' o':''}">${pill}</span></div>${big?`<div class="big" style="font-size:15px">${big}</div>`:''}<div class="scs">${chips.join('')}${todo.join('')}</div><div class="cap">${r.items.length?`${okn}/${r.items.length-r.items.filter(i=>i[0]==='info').length} 项合格${r.items.some(i=>i[0]==='info')?`，另有 ${r.items.filter(i=>i[0]==='info').length} 条说明`:''}`:'这一段会查 '+(plan.length||(CHK[r.id]||[]).length)+' 项'}</div></div>`}
+function drDay(n,hi){const r=DDAY[n];if(!r)return;const HI=String(hi).split(',').map(Number);const nm=(DAILY.find(x=>x[0]===r.id)||[])[2]||'';
+  const its=r.items.length?r.items.map((i,j)=>`<div class="dr${HI.includes(j)?' hit':''}"><span class="dot ${{ok:'ok',note:'note',bad:'bad'}[i[0]]||''}"></span><div><div>${esc(i[1])}</div>${i[2]?`<div class="j">${esc(i[2])}</div>`:''}</div></div>`).join(''):`<div class="rl">还没查。这一段会查：</div>`+(CHK[r.id]||[]).map(t=>`<div class="dr"><span class="dot"></span><div class="j">${esc(t)}</div></div>`).join('');
+  drShow(esc(nm),'',its);const h1=document.querySelector('#drill .dr.hit');if(h1)h1.scrollIntoView({block:'center'})}
 function renderDetail(){
-  const k=view,x=sec(k),busy=S&&(k.startsWith('ip')?S.busy2:S.busy),title=k==='off'?'关闭断网开关':NAME[k];
-  const [c,t]=k==='off'?(x&&!x.done?['run','进行中…']:['',x?'做完了':'']):stOf(k);
+  const k=view,busy=S&&(k.startsWith('ip')?S.busy2:S.busy),title=k==='off'?'关闭断网开关':NAME[k];
+  let x=sec(k);
+  const [c,t]=k==='off'?(x&&!x.done?['run','进行中…']:['',x?'做完了':'']):(k==='quick'||k==='browser')&&S&&S.dbusy?['run','检查中…']:stOf(k);
   let h=`<div class="dh"><button class="back" id="bk">‹ 返回</button><span class="tt">${esc(title)}${INTRO[k]?`<i class="q" data-tip="${esc(INTRO[k])}">?</i>`:''}</span>${x?`<span class="tm">${x.time}</span>`:''}<span class="st ${c}" style="margin:0 0 0 6px"><i></i><span>${t}</span></span><span class="sp"></span>`+
-    (k==='ban'&&x&&x.done?`<button class="back" id="bansend" style="margin-right:6px">发给我们看</button>`:'')+(k!=='off'?`<button class="redo" id="redo" ${busy?'disabled':''}>${x?'再查一次':'开始检查'}</button>`:'')+`</div>`;
-  if(busy&&busy===k){const st=k.startsWith('ip')?S.status2:S.status,w=(st||'').startsWith('等你点「是」');h+=`<div class="dstat${w?' w':''}">${esc(w?'等你在 Windows 弹窗里点「是」：'+st.replace(/^等你点「是」：/,''):st||'')}</div>`}
-  if(!x)h+='<div class="empty">还没查过。点右上角「开始检查」。</div>';
+    (k==='ban'&&x&&x.done?`<button class="back" id="bansend" style="margin-right:6px">发给我们看</button>`:'')+(k!=='off'?`<button class="redo" id="redo" ${busy?'disabled':''}>${k==='setip'?(S&&S.home?'重新设定':'开始设定'):x?'再查一次':'开始检查'}</button>`:'')+`</div>`;
+  if(busy&&busy===k&&!(/^(setip|ipme|ipq)$/.test(k)&&x&&!x.done)&&!((k==='quick'||k==='browser')&&!/^(等你点「是」|👉)/.test(S.status||''))){const st=k.startsWith('ip')?S.status2:S.status,w=(st||'').startsWith('等你点「是」')||(st||'').startsWith('👉');h+=`<div class="dstat${w?' w':''}">${esc((st||'').startsWith('等你点「是」')?'等你在 Windows 弹窗里点「是」：'+st.replace(/^等你点「是」：/,''):(st||'').replace(/^👉 /,''))}</div>`}
+  if(k==='quick'||k==='browser')h+=dailyCard();
+  if(k==='guard')h+=guardCard();
+  if(k==='deep')h+=deepCard();
+  if(k==='local')h+=localCard();
+  if(k==='ban')h+=banCard();
+  if(!x&&k==='setip'&&S&&S.home){const H=S.home;h+=`<div class="empty" style="text-align:left;line-height:1.9">已记下的住宅 IP：<b>${esc(H.ip||'')}</b>（${esc(H.date||'')} 记下${H.node?`，节点「${esc(H.node)}」`:''}${H.loc?`，${esc(H.loc)}`:''}）<br>「每天检查」会拿它比对出口 IP。<br>这次打开软件后还没重新查过。换了节点或 IP 时，点右上角「重新设定」。</div>`}
+  else if(!x){if(!/^(guard|deep|quick|browser|ban|local)$/.test(k))h+='<div class="empty">还没查过。点右上角「开始检查」。</div>'}   // 有结论卡的页面卡里已经写了
   else{
     // 按小标题分组；有问题的组自动展开，全通过的收起
     const groups=[];let g=null;
     for(const [kind,a,b] of x.lines){
       if(kind==='head'){g={name:a,items:[]};groups.push(g);continue}
       if(!g){g={name:'结果',items:[]};groups.push(g)}
-      g.items.push([kind,a,b]);
+      if(kind==='route'||kind==='routex'){try{g[kind]=JSON.parse(a)}catch(e){}continue}
+      if(kind!=='card'&&kind!=='rep'&&kind!=='mxlive'&&kind!=='ipplan')g.items.push([kind,a,b]);   // rep：只写进报告的技术细节
     }
+    // 12-12：没有内容的小标题不显示（比如紧接着就开了下一段的），正在跑的最后一组除外
+    for(let i=groups.length-1;i>=0;i--)if(!groups[i].items.length&&(x.done||i<groups.length-1))groups.splice(i,1);
+    const cards=x.lines.filter(l=>l[0]==='card').map(l=>{try{return JSON.parse(l[1])}catch(e){return null}}).filter(Boolean);
+    let fine='',cardA='',cardB='',ipst='',mxl=null,lastG=null;
+    const ipv=/^(setip|ipme|ipq)$/.test(k);
+    if(cards.length||(ipv&&!x.done)){   // 查 IP：结论卡一直在最上面（12-13：查的时候就是一张「检查中」的卡，同步更新，查完原地填上结论，下面的过程不跳）
+      // 12-12 用户定：查完后下面的分组和查的时候一模一样（名字、顺序都不变），只是收起来；结论卡、多源对照、浏览器链接、结果放进最上面的卡里
+      const keep=[];
+      for(const g of groups){g.items=g.items.filter(i=>i[0]!=='card');
+        if(/^多源对照|^还可以在浏览器里看|^结果$/.test(g.name))continue;
+        if(g.name==='说明'){fine=g.items.map(i=>i[1]).join(' ');continue}
+        keep.push(g);}
+      groups.length=0;groups.push(...keep);
+      ipst=k.startsWith('ip')?S&&S.status2:S&&S.status;
+      const ml=x.lines.filter(l=>l[0]==='mxlive').pop();mxl=null;if(ml){try{mxl=JSON.parse(ml[1])}catch(e){}}
+      if(mxl&&cards.some(c=>c.ip===mxl.ip))mxl=null;   // 这个 IP 已经出结论卡了，不再画半成品
+      // 12-14：填了不是 IP 的内容（内网地址、乱码）被跳过时，提示放在最上面（原来藏在下面收起来的「结论」组里，用户以为漏查了）
+      {const sk=x.lines.find(l=>/^这些不是能查的 IP/.test(String(l[1])));if(sk)h+=`<div class="skipbar">${esc(sk[1])}：${esc(sk[2])}</div>`}
+      // 12-13 用户定：几个 IP 一起查时，顶上一排 IP 标签；查完一个就能先点开看，正在查的那个转圈
+      let ips=[];{const pl=x.lines.find(l=>l[0]==='ipplan');if(pl)try{ips=JSON.parse(pl[1]).ips||[]}catch(e){}}
+      let selC=null,selRun=false,multi=ipv&&ips.length>1;
+      if(multi){const by={};cards.forEach(c=>by[c.ip]=c);
+        // 12-13 同时查：每个 IP 各有自己的半成品（mxlive 按 IP 分开记）
+        const ML={};x.lines.forEach(l=>{if(l[0]==='mxlive')try{const q=JSON.parse(l[1]);if(q.ip)ML[q.ip]=q}catch(e){}});
+        const runs=x.done?[]:ips.filter(i=>!by[i]&&ML[i]),runIp=runs[0]||null;
+        let sel=IPSEL[k];if(!ips.includes(sel))sel=ips.find(i=>!by[i]&&ML[i])||ips.find(i=>!by[i])||ips[0];selC=by[sel]||null;selRun=!selC&&!x.done&&!!ML[sel];mxl=selRun?ML[sel]:null;
+        h+='<div class="iptabs">'+ips.map((ip,n)=>{const c=by[ip],st=c?(c.verdict==='PASS'?'ok':c.verdict==='FAIL'?'bad':'na'):runs.includes(ip)?'run':'wait';
+          const w=c?({PASS:c.warns.length?'合格，有提醒':'合格',FAIL:'不合格',NO_PROXY:'没走代理'}[c.verdict]||'没查出结论'):st==='run'?`已查完 ${(ML[ip].done||[]).length}/${ML[ip].all||8}`:x.done?'没查成':'排队中';
+          return `<a class="ipt ${st}${ip===sel?' on':''}" data-ip="${esc(ip)}"><i>${st==='run'?'':{ok:'✓',bad:'✗',na:'?',wait:''}[st]}</i><b>${n+1}. ${esc(ip)}</b><span>${w}</span></a>`}).join('')+'</div>';
+        if(!selC&&!selRun)h+=`<div class="empty">${esc(sel)} ${x.done?'没查成。':'还在排队（最多 3 个一起查），前面的查完就查它。'}</div>`;}
+      {const c0=multi?selC:cards[cards.length-1];ERRS=(c0&&c0.errs)||(mxl&&mxl.errs)||{};DR=c0?{items:c0.items||[],urls:c0.urls||{},matrix:c0.matrix||[],locb:c0.locb}:mxl?{items:mxl.items||[],urls:mxl.urls||{},matrix:mxl.matrix||[]}:{items:[],urls:{},matrix:[]}}
+      if(multi){if(selC)h+=vcard(selC,selC.saved,'');else if(selRun)h+=vpend(groups,ipst,'',mxl)}
+      else if(ipv&&cards.length<=1){const M='\u0000',full=cards.length?vcard(cards[0],cards[0].saved,M):vpend(groups,ipst,M,mxl);[cardA,cardB]=full.split(M)}
+      else{cards.forEach(c=>h+=vcard(c,c.saved,''));if(ipv&&!x.done)h+=vpend(groups,ipst,'',mxl)}
+      if(x.done)x={...x,collapse:true};
+    }
+    if(cardA){h+=cardA+stepper(k,groups,x.done,cards[0],mxl,ipst)+'<div class="spn">';lastG=groups[groups.length-1];
+      for(let i=groups.length-1;i>=0;i--)if(/^(完整质量检查|逐项结果|结论$)/.test(groups[i].name))groups.splice(i,1);}   // 质量检查就是下面那些格子，不再单列
+    if(k==='quick'||k==='browser'||k==='guard'||k==='deep'||k==='ban'||k==='local')groups.length=0;   // 12-13 用户定：每天检查的细项都在上面的色块里，下面的分组删掉（导出报告不受影响）
     for(const gr of groups){
       const ks=gr.items.map(i=>i[0]);
       const gk=ks.includes('bad')?'bad':ks.includes('note')?'note':ks.includes('ok')?'ok':'info';
       const n=gr.items.filter(i=>i[0]!=='raw'&&i[0]!=='ev').length,nb=ks.filter(z=>z==='bad').length,nn=ks.filter(z=>z==='note').length;
-      const cnt=!n?'点开看':nb?`${nb} 项有问题`:nn?`${nn} 项注意`:gk==='ok'?`${n} 项正常`:`${n} 条信息`;
-      h+=`<details class="grp" ${gk==='bad'||gk==='note'||((k==='ban'||k.startsWith('ip'))&&gr===groups[0])||(k.startsWith('ip')&&(gr.name==='说明'||gr.name==='还可以在浏览器里看'||gr.name.startsWith('查了哪些网站')))||(!x.done&&gr===groups[groups.length-1])?'open':''}><summary><span class="gi ${gk}">${{ok:'✓',bad:'✗',note:'!',info:'i'}[gk]}</span>${esc(gr.name)}<span class="c">${cnt}</span></summary>`;
+      const run=!x.done&&gr===(lastG||groups[groups.length-1]);   // 12-12：正在跑的那一组显示转圈和「检查中…」
+      const rm=run&&(ipst||'').match(/已查完\s*(\d+\s*\/\s*\d+)/);
+      const cnt=rm?`已查完 ${rm[1]} 个网站`:!run&&gr.routex?`出口 ${gr.routex.ip||''} · ${gr.routex.loc||''}`:run?'检查中…':!n?'点开看':nb?`${nb} 项有问题`:nn?`${nn} 项注意`:gk==='ok'?`${n} 项正常`:`${n} 条信息`;
+      h+=`<details class="grp" data-g="${esc(gr.name)}" ${!x.done||x.collapse?'':gk==='bad'||gk==='note'||((k==='ban'||k.startsWith('ip'))&&gr===groups[0])||(k.startsWith('ip')&&(gr.name==='说明'||gr.name==='还可以在浏览器里看'||gr.name.startsWith('查了哪些网站')))?'open':''}><summary><span class="gi ${run?'run':gk}">${run?'':{ok:'✓',bad:'✗',note:'!',info:'i'}[gk]}</span>${esc(gr.name)}<span class="c${run?' run':''}">${cnt}</span></summary>`;
+      // 12-12：同一个网站查的几项放在一起（「网站｜项目：值」），网站名和「查看原网站」只出一次
+      const SITE=/^([^｜]{2,40})｜(.+)$/s,bySite=new Map(),siteUrl={};
+      for(const [kind,a,b] of gr.items){const m=kind!=='ev'&&kind!=='raw'&&kind!=='link'&&String(a).match(SITE);if(m){if(!bySite.has(m[1]))bySite.set(m[1],[]);bySite.get(m[1]).push([kind,m[2],b])}}
+      for(const [kind,a,b] of gr.items){if(kind==='ev'){const i=a.indexOf('　');if(i>0&&bySite.has(a.slice(0,i))&&a.slice(i+1)==='原始网页')siteUrl[a.slice(0,i)]=b}}
+      const grouped=bySite.size>1;let siteDone=false;
+      // 12-13：先探路画成一张路线图，通过的几项变成一排绿色小标签；技术细节只在导出的报告里
+      if(gr.route){const R=gr.route,X=gr.routex,ar='<span class="ar">→</span>';
+        h+='<div class="rt"><div class="nd"><b>起点</b><span>你的电脑</span></div>'+R.hops.map(([t,v])=>ar+`<div class="nd"><b>${esc(t)}</b><span>${esc(v)}</span></div>`).join('')+ar+
+          (X?`<div class="nd ex"><b>出口 IP · 地区</b><span>${esc(X.ip||'')} · ${esc(X.loc||'')}</span></div>`:`<div class="nd wt"><b>出口</b><span>${run?'探路中…':'?'}</span></div>`)+'</div>';
+        h+=`<div class="rtn">Claude 和探路网站 ${esc(R.probe)} 走的都是这条路。这一步只打开 ${esc(R.probe)}，不碰 Claude。</div>`;
+        const oks=gr.items.filter(i=>i[0]==='ok');if(oks.length)h+='<div class="rtc">'+oks.map(i=>`<span>✓ ${esc(i[1])}</span>`).join('')+'</div>';
+        gr.items=gr.items.filter(i=>i[0]!=='ok');}
+
       for(const [kind,a,b] of gr.items){
+        if(grouped){
+          const m=kind!=='ev'&&kind!=='raw'&&kind!=='link'&&String(a).match(SITE);
+          if(kind==='ev'){const i=a.indexOf('　');if(i>0&&bySite.has(a.slice(0,i))&&a.slice(i+1)==='原始网页')continue}
+          if(m){if(siteDone)continue;siteDone=true;
+            for(const [st,its] of bySite){const w=its.some(i=>i[0]==='bad')?'bad':its.some(i=>i[0]==='note')?'note':its.some(i=>i[0]==='ok')?'ok':'';
+              h+=`<div class="site"><div class="sh"><span class="dot ${w}" style="width:8px;height:8px;border-radius:50%;flex:none;background:${{bad:'var(--bad)',note:'var(--note)',ok:'var(--ok)'}[w]||'#c6cbd6'}"></span>${esc(st)}${siteUrl[st]?`<a class="lk" data-u="${esc(siteUrl[st])}">查看原网站 ›</a>`:''}</div>`;
+              for(const [k2,a2,b2] of its)h+=`<div class="it"><span class="dot ${k2}"></span><div><div class="nm ${k2==='bad'?'bad':''}">${esc(a2)}</div>${b2?`<div class="dt">${esc(b2)}</div>`:''}</div></div>`;
+              h+='</div>'}
+            continue}
+        }
         if(kind==='raw')h+=`<pre>${esc(a)}</pre>`;
         else if(kind==='ev'){const i=a.indexOf('　'),site=i<0?'':a.slice(0,i),txt=(i<0?a:a.slice(i+1)).split(/；/).join('\n');h+=`<div class="ev">${site?`<b>${esc(site)}</b>${b?` <a class="lk evl" data-u="${esc(b)}">查看 ›</a>`:''}\n`:''}${esc(txt)}${!site&&b?` <a class="lk evl" data-u="${esc(b)}">查看 ›</a>`:''}</div>`;}
         else if(kind==='link')h+=`<div class="it"><span class="dot"></span><div><a class="lk" data-u="${esc(b)}">在浏览器打开 ${esc(a)} ›</a></div></div>`;
         else h+=`<div class="it"><span class="dot ${kind}"></span><div><div class="nm ${kind==='bad'?'bad':''}" ${k==='ban'&&gr===groups[0]?'style="font-size:15px"':''}>${esc(a)}</div>${b?`<div class="dt">${esc(b)}</div>`:''}</div></div>`;
       }
+      // 12-12：「正在查」放在这一组最下面，结果一行行往下出
+      if(run){const st=(k.startsWith('ip')?S&&S.status2:S&&S.status)||'';h+=`<div class="it"><span class="mk run" style="width:12px;height:12px;margin-top:3px;flex:none"></span><div><div class="nm" style="color:var(--blue)">正在查</div><div class="dt">${esc(st.replace(/^👉 /,''))}</div></div></div>`}
       h+='</details>';
     }
-    if(!x.done)h+='<div class="empty">还在查，请稍等……</div>';
+    if(cardA)h+='</div>'+cardB;
+    else if(!x.done&&!/^(guard|deep|quick|browser|ban|local)$/.test(k))h+='<div class="empty">还在查，请稍等……</div>';
+    if(fine)h+=`<div class="fine">${esc(fine)}</div>`;
   }
-  const keep=[...document.querySelectorAll('#detail details.grp')].map(d=>d.open);const ki=$('intro')&&$('intro').open;   // 保留用户手动展开/收起的状态
+  const ki=$('intro')&&$('intro').open;
+  document.documentElement.style.setProperty('--bd',`-${Date.now()%1600}ms`);   // 页面每秒刷新时呼吸灯接着上一拍走，不从头闪
   $('detail').innerHTML=h;
-  const ds=document.querySelectorAll('#detail details.grp');if(keep.length===ds.length)ds.forEach((d,i)=>d.open=keep[i]);if(ki&&$('intro'))$('intro').open=true;
-  $('bk').onclick=home;document.querySelectorAll('#detail .lk').forEach(e=>e.onclick=()=>api.open_url(e.dataset.u));if($('bansend'))$('bansend').onclick=banSend;if($('redo'))$('redo').onclick=()=>start(k);
+  // 12-13 用户定：查的时候默认都收起；用户自己点开/收起的，按组名记住，刷新时不改回去
+  const us=grpUser[k]||(grpUser[k]={});
+  document.querySelectorAll('#detail details.grp').forEach(d=>{const g=d.dataset.g;if(g in us)d.open=us[g];
+    d.querySelector('summary').addEventListener('click',()=>{us[g]=!d.open})});
+  if(ki&&$('intro'))$('intro').open=true;
+  document.querySelectorAll('#detail .stp').forEach(e=>e.onclick=()=>{const d=[...document.querySelectorAll('#detail details.grp')].find(z=>z.dataset.g===e.dataset.go);if(!d)return;d.open=true;us[d.dataset.g]=true;d.scrollIntoView({behavior:'smooth',block:'start'})});
+  $('bk').onclick=home;document.querySelectorAll('#detail .lk[data-u]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();api.open_url(e.dataset.u)});
+  document.querySelectorAll('#detail .gocalls').forEach(e=>e.onclick=()=>{const c=$('calls');if(c)c.scrollIntoView({behavior:'smooth',block:'center'})});
+  hovApply();
+  // 12-13：结论卡下钻和进度条
+  document.querySelectorAll('#detail [data-site]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();
+    if(e.classList.contains('rt')){const m=e.closest('.mx');if(m&&m.dataset.ip)api.retry_site(k,m.dataset.ip,srcKey(e.dataset.site));return}const t=e.closest('.tl'),dm=t&&t.querySelector('.tt2')?t.querySelector('.tt2').firstChild.textContent:'';
+    const m=DR.matrix.find(x=>x.dim===dm),v=m&&m.values?m.values[e.dataset.site]:undefined;drSite(e.dataset.site,dm,v==null?'':String(v))});
+  document.querySelectorAll('#detail .tl[data-dim]').forEach(e=>e.onclick=()=>drDim(e.dataset.dim));
+  document.querySelectorAll('#detail .wh.wlk').forEach(e=>e.onclick=drLoc);
+  document.querySelectorAll('#detail [data-ban]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();banShow(+e.dataset.ban)});
+  document.querySelectorAll('#detail .ipt[data-ip]').forEach(e=>e.onclick=()=>{IPSEL[k]=e.dataset.ip;renderDetail()});
+  document.querySelectorAll('#detail [data-dd]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();if(e.classList.contains('sn')){const t=document.querySelectorAll('#dcard .tl')[+e.dataset.dd];if(t)t.scrollIntoView({behavior:'smooth',block:'center'});}drDay(+e.dataset.dd,e.dataset.di!=null?e.dataset.di:'-1')});
+  document.querySelectorAll('#detail .sn[data-step]').forEach(e=>e.onclick=()=>{const g=e.dataset.step;if(g==='#mx'){const m=document.querySelector('#detail .mx');if(m)m.scrollIntoView({behavior:'smooth',block:'start'});return}
+    const u=grpUser[k]||(grpUser[k]={});const was=!!u[g];Object.keys(u).forEach(z=>u[z]=false);u[g]=!was;renderDetail()});if($('bansend'))$('bansend').onclick=banSend;if($('redo'))$('redo').onclick=()=>start(k);
 }
 
 document.querySelectorAll('.row[data-t]').forEach(e=>e.onclick=()=>{const k=e.dataset.t,x=sec(k);if(!x||x.skipped&&!(S&&(k.startsWith('ip')?S.busy2:S.busy)))start(k);open(k)});
-$('go').onclick=()=>start('quick');$('qall').onclick=()=>open('quick');
+function profList(){return (info&&info.profiles||[]).filter(p=>!p.dir.startsWith('edge:'))}
+function renderProf(){const ps=profList(),c=ps.find(p=>p.dir===info.last)||ps[0];$('profT').textContent=c?c.name.replace(/^Chrome · /,''):(info&&info.chrome?'没找到':'没装 Chrome');$('profSt').style.display=ps.length>1?'':'none'}
+$('profRow').onclick=async()=>{const ps=profList();if(ps.length<2)return;if(S&&(S.dbusy||S.busy)){await ask('正在检查','检查做完再换。','好的',false,'');return}
+  const opts=ps.map(p=>`<option value="${esc(p.dir)}" ${p.dir===info.last?'selected':''}>${esc(p.name.replace(/^Chrome · /,''))}</option>`).join('');
+  if(!await form('换 Chrome 用户',`<label>选你平时上 Claude 的那个 Chrome 用户</label><select id="p_x">${opts}</select>`,'确定'))return;
+  await api.set_prof($('p_x').value);info=await api.info();renderProf()};
+$('go').onclick=()=>start('daily');$('homeRow').onclick=()=>{if(sec('setip')||(S&&S.busy==='setip')||(S&&S.home))open('setip');else start('setip').then(()=>setTimeout(()=>{if(S&&(S.busy==='setip'||sec('setip')))open('setip')},900))};$('qall').onclick=()=>open('quick');
 
+addEventListener('pagehide',()=>{try{navigator.sendBeacon('/bye?t='+TOKEN,'')}catch(e){}});   // 12-14：窗口关掉就告诉后台退出
 async function loop(){try{const s=await api.poll(ver);if(s){ver=s.ver;S=s;render()}}catch(e){}setTimeout(loop,400)}
 window.addEventListener('load',async()=>{
-  info=await api.info();$('ver').textContent=info.version;
+  fillIcons();info=await api.info();$('ver').textContent=info.version;setTimeout(fitWin,350);renderProf();
+  // 12-14 用户定：每次检查的报告自动存一份，默认「文档\代理自检报告」，可以打开、可以改位置
+  const repShow=d=>{$('repd').title='每次检查的报告自动存在：'+d;$('repo').title=d};   // 12-14：右栏放不下整条路径，路径放在鼠标悬停里
+  api.rep_info().then(r=>repShow(r.dir||''));$('repo').onclick=()=>api.rep_open();
+  $('repc').onclick=async()=>{const r=await api.rep_pick();if(r.dir)repShow(r.dir);if(r.msg)await ask('没改成',r.msg,'好的',false,'')};
   teleLink();$('tele').onclick=async()=>{info.consent=!info.consent;await api.settings(info.consent,info.cid);teleLink()};
   $('fb').onclick=feedback;$('pickb').onclick=()=>pickBrowsers(false);$('helpme').onclick=helpMe;$('exp').onclick=exportR;$('off').onclick=guardOff;
   loop();
   if(!info.browsers&&(info.chrome||info.edge))pickBrowsers(true);
+  setTimeout(fitWin,600);
 });
+// 12-14 用户报：首页左边还要上下滑；拉到 880 后又嫌下面空白太多。打开后按首页内容把窗口高度调到刚好放下：
+// 打开时可拉高也可缩短（只看首页）；之后内容变多（出现「本地程序实测」按钮等）只拉高不缩
+let FITL=0;
+function fitWin(grow){try{
+  const cols=[...document.querySelectorAll('.col')];if(!cols.length)return;
+  let d=-1e9;for(const c of cols){const k=[...c.children].filter(e=>e.offsetParent);if(!k.length)continue;
+    const need=k[k.length-1].getBoundingClientRect().bottom-c.getBoundingClientRect().top+c.scrollTop+6;d=Math.max(d,need-c.clientHeight)}
+  if(d===-1e9||Math.abs(d)<8||(grow&&d<=0))return;
+  const h=Math.max(560,Math.min(screen.availHeight-20,Math.round(outerHeight+d)));
+  if(Math.abs(h-outerHeight)<8)return;
+  window.resizeTo(outerWidth,h);const top=screen.availTop||0;if(screenY+h>top+screen.availHeight)window.moveTo(screenX,top+Math.max(0,(screen.availHeight-h)/2))
+}catch(e){}}
 </script></body></html>

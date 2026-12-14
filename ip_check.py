@@ -1,35 +1,68 @@
 # -*- coding: utf-8 -*-
-"""查 IP 质量（顾客自检软件的第三个功能模块）。
+"""查 IP 质量（顾客自检软件的查 IP 模块）。
 
-只用标准库。规则来源：代理配置提示词\\查IP\\check-ip.ps1 v2.1 + 查IP说明.md（由查IP会话维护）。
-对外两个函数：
-    check_ip(ip, proxy=None)      只查 IP 质量
-    check_my_exit(proxy=None)     先拿当前出口 IP（拿到 CN = 没走代理），再查质量 + 比时区
-proxy: None = 用系统代理设置；'' = 直连；'http://127.0.0.1:7897' = 指定代理。
+只用标准库。规则来源：代理配置提示词\\查IP\\规则讨论_12-10.md（12-11 用户定稿）。
+对外函数：
+    check_ip(ip, proxy=None)      查一个 IP 的质量
+    check_my_exit(proxy=None)     先拿当前出口 IP（拿到中国 IP = 没走代理），再查它的质量
+    to_text(r)                    纯文本报告
+proxy: None = 用系统代理；'' = 直连；'http://127.0.0.1:7897' = 指定代理。
+
+结果里每一项都带：网站、项目、查到的值、状态、判据、网址（r['items']）。
+状态：fail 不合格 / warn 注意 / ok 合格 / info 只显示。有一项 fail，整体就不合格。
+分流测试、Cloudflare 定位、电脑时区不归本模块（归日常体检）。
 """
 import json
 import os
+import re
+import shutil
 import subprocess
 import tempfile
-import re
 import time
 import urllib.request
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
-VERSION = '1.0 (rules = check-ip.ps1 v2.1, 2026-12-09)'
+VERSION = '2.4 (rules = 规则讨论_12-10.md, 2026-12-13)'
 UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36'
 TIMEOUT = 15
-CARRIERS = ['Verizon', 'AT&T', 'Comcast', 'Charter', 'Spectrum', 'Cox', 'T-Mobile',
-            'CenturyLink', 'Lumen', 'Frontier', 'Optimum', 'Altice']
+NOTE = '合格只代表能用，不代表马上能用；最准的还是用浏览器搜几次 Google，看弹不弹验证。'
+
+# 主流运营商（按名字关键词匹配；香港 IP 直接不合格，所以不列）
+CARRIERS = {
+    'US': ['Verizon', 'AT&T', 'Comcast', 'Charter', 'Spectrum', 'Cox', 'T-Mobile', 'CenturyLink', 'Lumen',
+           'Frontier', 'Optimum', 'Altice'],
+    'GB': ['British Telecommunications', 'BT ', 'EE ', 'Sky ', 'Virgin Media', 'TalkTalk', 'Vodafone', 'O2',
+           'Telefonica', 'Three', 'Hutchison', 'Hyperoptic', 'Plusnet'],
+    'JP': ['NTT', 'OCN', 'Docomo', 'KDDI', 'SoftBank', 'Rakuten', 'So-net', 'Sony Network', 'NURO', 'BIGLOBE',
+           'J:COM', 'JCOM', 'Jupiter Telecommunications', 'ASAHI Net'],
+    'SG': ['Singtel', 'SingNet', 'StarHub', 'M1 ', 'M1 Limited', 'MyRepublic', 'ViewQwest'],
+}
+# Claude 明确不支持的地区（直接不合格）；其它不在官方支持名单里的国家只提醒
+CLAUDE_DENY = {'CN': '中国大陆', 'HK': '香港', 'MO': '澳门', 'RU': '俄罗斯', 'BY': '白俄罗斯', 'IR': '伊朗',
+               'KP': '朝鲜', 'CU': '古巴', 'SY': '叙利亚', 'VE': '委内瑞拉', 'AF': '阿富汗', 'MM': '缅甸'}
+# 来源：https://www.anthropic.com/legal/supported-regions（12-11 抓取）。用国家代码。
+UA_EXCLUDED = re.compile(r'crimea|sevastopol|simferopol|donetsk|mariupol|kherson|lu[hg]ansk|zaporizh|zaporozh', re.I)
+CLAUDE_OK = set('''AL DZ AD AO AG AR AM AU AT AZ BS BH BD BB BE BZ BJ BT BO BA BW BR BN BG BF BI CV KH CM CA CF TD CL CO
+KM CG CD CR CI HR CY CZ DK DJ DM DO EC EG SV GQ ER EE SZ ET FJ FI FR GA GM GE DE GH GR GD GT GN GW GY HT HN HU IS IN ID
+IQ IE IL IT JM JP JO KZ KE KI KW KG LA LV LB LS LR LY LI LT LU MG MW MY MV ML MT MH MR MU MX FM MD MC MN ME MA MZ NA NR
+NP NL NZ NI NE NG MK NO OM PK PW PS PA PG PY PE PH PL PT QA RO RW KN LC VC WS SM ST SA SN RS SC SL SG SK SI SO SB ZA KR
+SS ES LK SD SR SE CH TW TJ TZ TH TL TG TO TT TN TR TM TV UG UA AE GB US UY UZ VU VA VN ZM ZW'''.split())
+
+TZ_STD = {'America/New_York': -5, 'America/Detroit': -5, 'America/Chicago': -6, 'America/Denver': -7,
+          'America/Phoenix': -7, 'America/Los_Angeles': -8, 'America/Anchorage': -9, 'Pacific/Honolulu': -10,
+          'Europe/London': 0, 'Asia/Tokyo': 9, 'Asia/Singapore': 8, 'Asia/Hong_Kong': 8, 'Asia/Shanghai': 8}
+CV_MANUAL_RULE = ('AbuseIPDB 大于 0 → 注意；多源投票（VPN/代理/Tor/机房/威胁/匿名）有一类 2/3 判是 → 不合格，1/3 → 注意；'
+                  '11 源一致率低于 80% → 注意')
+
+SITE = {'ip-api': 'ip-api.com', 'ipinfo': 'ipinfo.io', 'scamalytics': 'Scamalytics', 'iping': 'iping.cc',
+        'coffee': 'ip.net.coffee', 'ip2location': 'IP2Location', 'ippure': 'IPPure', 'ipinfocv': 'IPinfo.CV'}
+URL = {'ip-api': 'http://ip-api.com/json/{ip}', 'ipinfo': 'https://ipinfo.io/{ip}',
+       'scamalytics': 'https://scamalytics.com/ip/{ip}', 'iping': 'https://www.iping.cc/ip/{ip}',
+       'coffee': 'https://ip.net.coffee/ip/{ip}', 'ip2location': 'https://www.ip2location.com/{ip}',
+       'ippure': 'https://ippure.com/?ip={ip}', 'ipinfocv': 'https://ipinfo.cv/ip/{ip}'}
 IPAPI_FIELDS = ('status,message,query,country,countryCode,regionName,city,timezone,offset,'
                 'isp,org,as,reverse,mobile,proxy,hosting')
-SCAM_KEYS = ['Datacenter', 'Firehol', 'IP2ProxyLite', 'IPsum', 'Spamhaus', 'X4Bnet Spambot',
-             'Anonymizing VPN', 'Tor Exit Node', 'Server', 'Public Proxy', 'Web Proxy',
-             'Residential Proxy']
-SAMPLE = {  # 用户备用号 63.88.221.28 的样板数值（12-09）
-    'ip': '63.88.221.28', 'net.coffee': '100/100', 'scamalytics': '4', 'iping': '原生 / ISP / 威胁 1~9% / 共用 1-10',
-    'ippure': '系数 3%', 'ipinfo.cv': '100 分，12/12 一致，AbuseIPDB 0'}
-NOTE = '合格只代表能用，不代表马上能用；最准的还是用浏览器搜几次 Google，看弹不弹验证。'
 
 
 # ---------------- 网络 ----------------
@@ -48,32 +81,149 @@ def _get(url, proxy):
 
 
 def _try(fn, *a):
-    """返回 {'ok': bool, 'data': ..., 'error': str}"""
     try:
         return {'ok': True, 'data': fn(*a), 'error': ''}
     except Exception as e:  # noqa
         return {'ok': False, 'data': None, 'error': f'{type(e).__name__}: {e}'}
 
 
-# ---------------- 各数据源：抓取 + 解析（解析单独拆出来，方便离线测试） ----------------
-def _tokens(html):
-    t = re.sub(r'[\r\n]', ' ', html)
-    t = re.sub(r'<[^>]*>', '|', t)
-    return re.sub(r'\|[\|\s]*', '|', t)
+def _try_retry(fn, *a):
+    """抓失败就隔几秒再试一次。"""
+    r = _try(fn, *a)
+    if r['ok']:
+        return r
+    time.sleep(RETRY_WAIT)
+    return _try(fn, *a)
+
+
+RETRY_WAIT = 3
+
+
+_BROWSERS = [r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',
+             r'C:\Program Files\Microsoft\Edge\Application\msedge.exe',
+             r'C:\Program Files\Google\Chrome\Application\chrome.exe',
+             r'C:\Program Files (x86)\Google\Chrome\Application\chrome.exe']
+
+
+def _render(url, proxy, budget_ms=12000, timeout=45):
+    """用本机 Edge/Chrome 无界面打开网页，等 JS 跑完再取页面。Edge 返回空就换下一个浏览器。"""
+    exes = [b for b in _BROWSERS if os.path.exists(b)]
+    if not exes:
+        raise RuntimeError('本机没有 Edge/Chrome')
+    out = b''
+    for exe in exes:
+        prof = tempfile.mkdtemp(prefix='ipcheck_')            # 每次单独的配置目录，几个页面可以同时开
+        args = [exe, '--headless', '--disable-gpu', '--no-first-run', '--disable-extensions',
+                '--user-data-dir=' + prof, f'--virtual-time-budget={budget_ms}', '--dump-dom', url]
+        if proxy == '':
+            args.insert(1, '--no-proxy-server')
+        elif proxy:
+            args.insert(1, '--proxy-server=' + proxy)
+        try:
+            out = subprocess.run(args, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL,
+                                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout
+        except subprocess.TimeoutExpired:
+            out = b''
+        finally:
+            shutil.rmtree(prof, ignore_errors=True)
+        if len(out) > 1000:
+            break
+    if len(out) <= 1000:
+        raise RuntimeError('无界面浏览器没取到页面')
+    return out.decode('utf-8', 'replace')
+
+
+# ---------------- 解析（单独拆出来，方便离线测试） ----------------
+def _flat(html):
+    t = re.sub(r'<!--.*?-->|<script.*?</script>|<style.*?</style>|<svg.*?</svg>', '', html, flags=re.S)
+    t = re.sub(r'<[^>]+>', '|', t)
+    t = t.replace('&nbsp;', ' ').replace('&amp;', '&')
+    return [x.strip() for x in re.split(r'\s*\|\s*', t) if x.strip()]
+
+
+def _after(tk, label, start=0, skip_long=True):
+    """label 那一格后面的第一个值（跳过 ⓘ 和长说明文字）。"""
+    for i in range(start, len(tk)):
+        if tk[i] == label:
+            for v in tk[i + 1:i + 6]:
+                if v == 'ⓘ' or (skip_long and (len(v) > 40 or v.endswith('。'))):
+                    continue
+                return v
+    return None
+
+
+def _idx(tk, label, start=0):
+    for i in range(start, len(tk)):
+        if tk[i] == label:
+            return i
+    return -1
+
+
+def _pct(s):
+    m = re.search(r'([\d.]+)\s*%', s or '')
+    return float(m.group(1)) if m else None
+
+
+def parse_ipapi(text):
+    d = json.loads(text)
+    if d.get('status') != 'success':
+        raise ValueError(d.get('message') or 'ip-api failed')
+    return d
+
+
+def parse_ipinfo(html):
+    tk = _flat(html)
+    s = _idx(tk, 'Summary')
+    if s < 0:
+        raise ValueError('ipinfo 页面没有 Summary')
+    loc = _after(tk, 'Location', s) or ''
+    li = _idx(tk, 'Location', s)
+    cc = ''
+    for v in tk[li + 1:li + 8]:
+        if re.fullmatch(r'[A-Z]{2}', v):
+            cc = v
+            break
+    ai = _idx(tk, 'ASN', s)
+    asn = ' '.join(x for x in tk[ai + 1:ai + 4] if x not in ('—', '-'))
+    asn = re.sub(r'\s*#\d+$', '', asn)
+    an = _idx(tk, 'Anonymization')
+    d = {'city': loc.rstrip(', '), 'country': cc, 'asn': asn,
+         'hostname': _after(tk, 'Hostname', s), 'company': _after(tk, 'Company', s),
+         'hosted_domains': _after(tk, 'Hosted domains', s), 'privacy': _after(tk, 'Privacy', s),
+         'anycast': _after(tk, 'Anycast', s), 'as_type': _after(tk, 'AS Type', s),
+         'abuse': _after(tk, 'Abuse contact', s), 'timezone': _after(tk, 'Timezone', s)}
+    for k in ('VPN', 'Proxy', 'Tor', 'Relay', 'Hosting', 'Residential Proxy'):
+        d['anon_' + k] = _after(tk, k, an) if an >= 0 else None
+    if d['privacy'] is None or d['as_type'] is None:
+        raise ValueError('ipinfo 页面缺字段')
+    return d
+
+
+SCAM_PROXY = ['Anonymizing VPN', 'Tor Exit Node', 'Server', 'Public Proxy', 'Web Proxy', 'Search Engine Robot',
+              'Residential Proxy']
+SCAM_BL = ['Firehol', 'IP2ProxyLite', 'IPsum', 'Spamhaus', 'X4Bnet Spambot']
 
 
 def parse_scamalytics(html):
     m = re.search(r'Fraud Score:\s*(\d+)', html)
     if not m:
         raise ValueError('no Fraud Score in page')
-    tk = _tokens(html)
-    flagged = [k for k in SCAM_KEYS if re.search(r'\|' + re.escape(k) + r'\|\s*Yes\s*\|', tk)]
-    return {'score': int(m.group(1)), 'flagged': flagged,
-            'own_traffic': 'have no visibility into the web traffic directly' not in html}
+    tk = _flat(html)
+    lv = re.search(r'potentially\s*(?:<[^>]+>\s*)*(very high|high|medium|low)', html, re.I)
+    d = {'score': int(m.group(1)), 'level': (lv.group(1).lower() if lv else ''),
+         'own_traffic': 'have no visibility into the web traffic directly' not in html,
+         'isp': _after(tk, 'ISP Name'), 'country': _after(tk, 'Country Code')}
+    di = _idx(tk, 'Does the connecting device reside in a datacenter?')
+    d['Datacenter'] = _after(tk, 'Datacenter', di) if di >= 0 else None
+    for k in SCAM_PROXY + SCAM_BL:
+        d[k] = next((tk[i + 1] for i in range(len(tk) - 1) if tk[i] == k and tk[i + 1] in ('Yes', 'No')), None)
+    return d
 
 
 def parse_iping(html):
-    tk = _tokens(html)
+    t = re.sub(r'[\r\n]', ' ', html)
+    t = re.sub(r'<[^>]*>', '|', t)
+    tk = re.sub(r'\|[\|\s]*', '|', t)
 
     def g(pat, n=1):
         m = re.search(pat, tk)
@@ -89,31 +239,63 @@ def parse_iping(html):
 
 
 def parse_coffee(html):
+    """ip.net.coffee/ip/<ip> 浏览器渲染后的整页。"""
+    tk = _flat(html)
+    i = _idx(tk, '100 可信')
+    score = None
+    if i >= 0 and re.fullmatch(r'\d{1,3}', tk[i + 1]):
+        score = int(tk[i + 1])
+    else:
+        m = re.search(r'"value":\s*"(\d+)/100"', html)
+        score = int(m.group(1)) if m else None
+    hu = next((x for x in tk if x.startswith('人类 ')), '')
+    bo = next((x for x in tk if x.startswith('机器 ') and '%' in x), '')
+    ni = _idx(tk, 'IP 原生性')
+    d = {'score': score,
+         'native': next((v for v in tk[ni + 1:ni + 4] if 'IP' in v), None) if ni >= 0 else None,
+         'mark': _after(tk, '标记'), 'carrier_type': _after(tk, '运营商类型'),
+         'human': _pct(hu), 'bot': _pct(bo), 'ai_app': _after(tk, 'AI应用'),
+         'provider': _after(tk, '服务商'), 'asn_owner': _after(tk, 'ASN归属'), 'asn_type': _after(tk, 'ASN 自报类型'),
+         'company': _after(tk, '企业信息'), 'bogon': _after(tk, 'Bogon / 广播'), 'risk_mark': _after(tk, '风险标记'),
+         'abuse': _after(tk, '滥用等级'), 'honeypot': _after(tk, 'HTTP 蜜罐黑名单'), 'rpki': _after(tk, 'RPKI 状态'),
+         'vpn': _after(tk, 'VPN'), 'proxy': _after(tk, '代理 (Proxy)'), 'tor': _after(tk, 'Tor'),
+         'crawler': _after(tk, '爬虫/机器人'), 'location': None}
+    li = _idx(tk, '综合地理源定位：')
+    if li >= 0:
+        d['location'] = tk[li + 1].split('（')[0] + (f'（各源最远相差 {tk[li + 2]}）' if 'km' in tk[li + 2] else '')
+    if d['score'] is None and d['mark'] is None:
+        raise ValueError('net.coffee 结果没加载出来')
+    return d
+
+
+def parse_coffee_score(html):
+    """不渲染时的兜底：只从 JSON-LD 拿总分。"""
     m = re.search(r'"value":\s*"(\d+)/100"', html)
     if not m:
         raise ValueError('no trust score in page')
-    return {'score': int(m.group(1))}
+    return {'score': int(m.group(1)), 'score_only': True}
 
 
 def parse_ip2location(html):
-    """ip2location.com/<ip> 的 Geolocation + Proxy 两张表（IP2Location DB26 + IP2Proxy PX12）。"""
-    t = re.sub(r'<script.*?</script>|<style.*?</style>', '', html, flags=re.S)
-    t = re.sub(r'<[^>]+>', '|', t)
-    t = re.sub(r'(&nbsp;|\s|\|)*\|(&nbsp;|\s|\|)*', ' | ', t)
-    i = t.find('Geolocation Data')
-    j = t.find('IP2Location.io IP Geolocation API')
+    tk = _flat(html)
+    i = _idx(tk, 'Geolocation Data')
+    j = _idx(tk, 'IP2Location.io IP Geolocation API')
     if i < 0 or j < 0:
         raise ValueError('no result table in page')
-    t = t[i:j]
+    tk = tk[i:j]
+    pi = _idx(tk, 'Proxy Data')
+    ci = _idx(tk, 'Country')
+    cc = next((re.sub(r'[\[\]]', '', v) for v in tk[ci + 1:ci + 4] if re.fullmatch(r'\[[A-Z]{2}\]', v)), '')
 
-    def f(label, after=0):
-        m = re.search(r'\| ' + re.escape(label) + r' \| (.*?) \|', t[after:])
-        return m.group(1).strip() if m else None
-    pi = t.find('Proxy Data')
+    def f(label, start=0):
+        v = _after(tk, label, start, skip_long=False)
+        return v
     d = {'usage_type': f('Usage Type'), 'as_usage_type': f('AS Usage Type'), 'category': f('Category'),
-         'isp': f('ISP'), 'timezone': f('Olson Time Zone'),
+         'isp': f('ISP'), 'asn': f('ASN'), 'domain': f('Domain'), 'timezone': f('Olson Time Zone'),
+         'country': cc, 'city': f('City'), 'net_speed': f('Net Speed'),
          'anonymous_proxy': f('Anonymous Proxy', pi), 'proxy_type': f('Proxy Type', pi),
-         'proxy_usage_type': f('Proxy Usage Type', pi), 'threat': f('Threat', pi), 'fraud_score': f('Fraud Score', pi)}
+         'proxy_usage_type': f('Proxy Usage Type', pi), 'threat': f('Threat', pi),
+         'last_seen': f('Last Seen', pi), 'provider': f('Provider', pi), 'fraud_score': f('Fraud Score', pi)}
     if d['usage_type'] is None or d['anonymous_proxy'] is None:
         raise ValueError('ip2location fields missing')
     try:
@@ -123,395 +305,600 @@ def parse_ip2location(html):
     return d
 
 
-_BROWSERS = [r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',
-             r'C:\Program Files\Microsoft\Edge\Application\msedge.exe',
-             r'C:\Program Files\Google\Chrome\Application\chrome.exe',
-             r'C:\Program Files (x86)\Google\Chrome\Application\chrome.exe']
-
-
-def _render(url, proxy, budget_ms=12000, timeout=45):
-    """用本机 Edge/Chrome 无界面打开网页，等它的 JS 跑完再取页面（IPPure 这类站只能这样查）。"""
-    exes = [b for b in _BROWSERS if os.path.exists(b)]
-    if not exes:
-        raise RuntimeError('本机没有 Edge/Chrome')
-    out = b''
-    for n, exe in enumerate(exes):          # Edge 有时直接返回空，就换下一个浏览器
-        args = [exe, '--headless', '--disable-gpu', '--no-first-run', '--disable-extensions',
-                '--user-data-dir=' + os.path.join(tempfile.gettempdir(), f'ipcheck_render{n}'),
-                f'--virtual-time-budget={budget_ms}', '--dump-dom', url]
-        if proxy == '':
-            args.insert(1, '--no-proxy-server')
-        elif proxy:
-            args.insert(1, '--proxy-server=' + proxy)
-        try:
-            out = subprocess.run(args, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL,
-                                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout
-        except subprocess.TimeoutExpired:
-            continue
-        if len(out) > 1000:
-            break
-    if len(out) <= 1000:
-        raise RuntimeError('无界面浏览器没取到页面')
-    return out.decode('utf-8', 'replace')
-
-
 def parse_ippure(html, ip):
-    t = re.sub(r'<script.*?</script>|<style.*?</style>|<svg.*?</svg>', '', html, flags=re.S)
-    t = re.sub(r'<[^>]+>', '|', t)
-    t = re.sub(r'(\s|\|)*\|(\s|\|)*', ' | ', t)
-    i = t.find('| IP | ' + ip)
+    tk = _flat(html)
+    i = -1
+    for k in range(len(tk) - 1):
+        if tk[k] == 'IP' and tk[k + 1] == ip:
+            i = k
+            break
     if i < 0:
         raise ValueError('IPPure 页面里没有这个 IP 的结果')
-    t = t[i:i + 3000]
-
-    def f(label):
-        m = re.search(r'\| ' + re.escape(label) + r' \| (.*?) \|', t)
-        return m.group(1).strip() if m else None
-    d = {'source': f('IP来源'), 'type': f('IP属性'), 'score': f('IPPure系数'), 'asn': f('ASN')}
-    m = re.search(r'human ([\d.]+)% \| bot ([\d.]+)%', t)
-    d['bot'] = m.group(2) + '%' if m else None
+    tk = tk[i:i + 200]
+    d = {'source': _after(tk, 'IP来源'), 'type': _after(tk, 'IP属性'), 'score': _after(tk, 'IPPure系数'),
+         'asn': _after(tk, 'ASN')}
+    bot = next((x for x in tk if x.startswith('bot ')), '')
+    d['bot'] = _pct(bot)
+    d['score_pct'] = _pct(d['score'])
     if not d['type'] and not d['score']:
         raise ValueError('IPPure 结果没加载出来')
     return d
 
 
-def _ippure(ip, proxy): return parse_ippure(_render('https://ippure.com/?ip=' + ip, proxy), ip)
-
-
-def _ipapi(ip, proxy):
-    d = json.loads(_get(f'http://ip-api.com/json/{ip}?fields={IPAPI_FIELDS}', proxy))
-    if d.get('status') != 'success':
-        raise ValueError(d.get('message') or 'ip-api failed')
+def parse_ipinfocv(html):
+    """ipinfo.cv/ip/<ip> 的缓存快照页（浏览器渲染）。"""
+    tk = _flat(html)
+    if _idx(tk, '网络类型') < 0:
+        raise ValueError('IPinfo.CV 页面没有结果')
+    ri = _idx(tk, '风险等级')
+    sc = next((v for v in tk[ri + 1:ri + 4] if re.fullmatch(r'\d+/100', v)), None) if ri >= 0 else None
+    d = {'net_type': _after(tk, '网络类型'), 'risk_level': _after(tk, '风险等级'),
+         'score': int(sc.split('/')[0]) if sc else None, 'flags': _after(tk, '安全标记'),
+         'country': _after(tk, '国家代码'), 'timezone': _after(tk, '时区'), 'sources': _after(tk, '数据来源数'),
+         'org': _after(tk, '组织')}
     return d
 
 
-def _ipinfo(ip, proxy):
-    return json.loads(_get(f'https://ipinfo.io/{ip}/json' if ip else 'https://ipinfo.io/json', proxy))
+def parse_cvtech(text):
+    """ipinfo.cv/api/ip/technical：RIR 登记信息（不用人机验证）。"""
+    d = json.loads(text)
+    if not d.get('available'):
+        raise ValueError('IPinfo.CV 登记信息没有')
+    return {'registered_at': (d.get('registered_at') or '')[:10], 'last_changed': (d.get('last_changed') or '')[:10],
+            'allocation_type': d.get('allocation_type'), 'netblock': d.get('netblock'),
+            'network_name': d.get('network_name'), 'reg_org': d.get('org'),
+            'rpki': (d.get('rpki') or {}).get('status')}
 
 
-def _scam(ip, proxy): return parse_scamalytics(_get(f'https://scamalytics.com/ip/{ip}', proxy))
-def _iping(ip, proxy): return parse_iping(_get(f'https://www.iping.cc/ip/{ip}', proxy))
-def _ip2l(ip, proxy): return parse_ip2location(_get(f'https://www.ip2location.com/{ip}', proxy))
-def _coffee(ip, proxy): return parse_coffee(_get(f'https://ip.net.coffee/ip/{ip}', proxy))
+# ---------------- 抓取 ----------------
+def _f_ipapi(ip, proxy): return parse_ipapi(_get(f'http://ip-api.com/json/{ip}?fields={IPAPI_FIELDS}', proxy))
+def _f_ipinfo(ip, proxy): return parse_ipinfo(_get(f'https://ipinfo.io/{ip}', proxy))
+def _f_scam(ip, proxy): return parse_scamalytics(_get(f'https://scamalytics.com/ip/{ip}', proxy))
+def _f_iping(ip, proxy): return parse_iping(_get(f'https://www.iping.cc/ip/{ip}', proxy))
+def _f_ip2l(ip, proxy): return parse_ip2location(_get(f'https://www.ip2location.com/{ip}', proxy))
+def _f_ippure(ip, proxy): return parse_ippure(_render(f'https://ippure.com/?ip={ip}', proxy), ip)
+def _f_cv(ip, proxy):
+    """缓存快照页（要浏览器）+ 登记信息接口，两个有一个查到就算查到。"""
+    url = f'https://ipinfo.cv/ip/{ip}'
+    probe = _try(_get, url, proxy)
+    if 'Error 404' in probe['error']:                     # 网站没有这个 IP 的快照，不用开浏览器
+        page = {'ok': True, 'data': {'no_snapshot': True}, 'error': ''}
+    else:
+        page = _try_retry(lambda: parse_ipinfocv(_render(url, proxy, budget_ms=15000)))
+    tech = _try_retry(lambda: parse_cvtech(_get(f'https://ipinfo.cv/api/ip/technical?ip={ip}', proxy)))
+    if not page['ok'] and not tech['ok']:
+        raise RuntimeError(page['error'])
+    return {**(page['data'] or {}), **(tech['data'] or {})}
 
 
-SOURCES = {'ip-api': _ipapi, 'ipinfo': _ipinfo, 'scamalytics': _scam, 'iping': _iping, 'net.coffee': _coffee, 'ip2location': _ip2l, 'ippure': _ippure}
+def _f_coffee(ip, proxy):
+    page = _try_retry(lambda: parse_coffee(_render(f'https://ip.net.coffee/ip/{ip}', proxy, budget_ms=15000)))
+    if page['ok']:
+        return page['data']
+    return parse_coffee_score(_get(f'https://ip.net.coffee/ip/{ip}', proxy))   # 渲染两次都失败就只拿总分
+
+
+SOURCES = {'ip-api': _f_ipapi, 'ipinfo': _f_ipinfo, 'scamalytics': _f_scam, 'iping': _f_iping,
+           'coffee': _f_coffee, 'ip2location': _f_ip2l, 'ippure': _f_ippure, 'ipinfocv': _f_cv}
 
 
 def fetch_all(ip, proxy=None):
     with ThreadPoolExecutor(max_workers=len(SOURCES)) as ex:
-        futs = {k: ex.submit(_try, f, ip, proxy) for k, f in SOURCES.items()}
+        # coffee / ipinfocv 在自己里面重试过了，这里不再叠一次
+        futs = {k: ex.submit(_try if k in ('coffee', 'ipinfocv') else _try_retry, f, ip, proxy)
+                for k, f in SOURCES.items()}
         return {k: f.result() for k, f in futs.items()}
 
 
-# ---------------- 判断（规则 = check-ip.ps1 v2.1） ----------------
-_SITE = {'ip-api': 'ip-api.com', 'ipinfo': 'ipinfo.io', 'scamalytics': 'Scamalytics',
-         'iping': 'iping.cc', 'net.coffee': 'ip.net.coffee', 'ip2location': 'IP2Location', 'ippure': 'IPPure'}
+# ---------------- 判断 ----------------
+ST_ORDER = {'fail': 0, 'warn': 1, 'ok': 2, 'info': 3}
+ST_ZH = {'fail': '❌ 不合格', 'warn': '⚠️ 注意', 'ok': '✅ 合格', 'info': 'ℹ️ 说明'}
 
 
-def _checked_list(ip, src):
-    out = []
-    for k, v in src.items():
-        d = v['data'] if v['ok'] else None
-        if not d:
-            res = '这次没自动查到，请在浏览器里看（下方链接）' if k == 'ippure' else '没查到'
-        elif k == 'scamalytics':
-            res = f"欺诈分 {d.get('score')}"
-        elif k == 'iping':
-            res = f"类型 {d.get('ip_type') or '?'}，用途 {d.get('usage') or '?'}"
-        elif k == 'net.coffee':
-            res = f"信任分 {d.get('score')}/100"
-        elif k == 'ippure':
-            res = f"{d.get('source')}，{d.get('type')}，系数 {d.get('score')}，机器流量 {d.get('bot')}"
-        elif k == 'ip2location':
-            res = f"用途 {d.get('usage_type')}；匿名代理 {d.get('anonymous_proxy')}；欺诈分 {d.get('fraud_score')}"
-        elif k == 'ip-api':
-            res = f"{d.get('isp') or d.get('as') or '?'}，时区 {d.get('timezone') or '?'}"
-        else:
-            res = f"{d.get('org') or '?'}，时区 {d.get('timezone') or '?'}"
-        out.append({'name': _SITE.get(k, k), 'ok': bool(d), 'result': res, 'url': _URL[k].format(ip=ip)})
-    return out
+def _bot_status(p):
+    if p is None:
+        return 'info'
+    return 'ok' if p < 30 else ('warn' if p < 50 else 'fail')
 
 
-
-_URL = {'ip-api': 'http://ip-api.com/json/{ip}', 'ipinfo': 'https://ipinfo.io/{ip}/json',
-        'scamalytics': 'https://scamalytics.com/ip/{ip}', 'iping': 'https://www.iping.cc/ip/{ip}',
-        'net.coffee': 'https://ip.net.coffee/ip/{ip}', 'ip2location': 'https://www.ip2location.com/{ip}', 'ippure': 'https://ippure.com/?ip={ip}'}
-
-
-def _evidence(ip, src, code):
-    """每条结论的查询依据：[{site, text, url}]，便于用户自己核查。"""
-    def d(k): return src[k]['data'] if k in src and src[k]['ok'] and src[k]['data'] else {}
-    def ev(k, text): return {'site': _SITE[k], 'text': text, 'url': _URL[k].format(ip=ip)}
-    a, b, sc, ip_, cf = d('ip-api'), d('ipinfo'), d('scamalytics'), d('iping'), d('net.coffee')
-    asinfo = f"AS={a.get('as', '?')}；ISP={a.get('isp', '?')}；Org={a.get('org', '?')}"
-    if code in ('carrier_own', 'leased', 'not_carrier'):
-        out = [ev('ip-api', asinfo)]
-        if b: out.append(ev('ipinfo', f"org={b.get('org', '?')}"))
-        return out
-    if code == 'business': return [ev('ip-api', asinfo)]
-    if code in ('tz_agree', 'tz_disagree'):
-        return [ev('ip-api', f"timezone={a.get('timezone', '?')}"), ev('ipinfo', f"timezone={b.get('timezone', '?')}")]
-    if code == 'country_disagree':
-        return [ev('ip-api', f"countryCode={a.get('countryCode', '?')}"), ev('ipinfo', f"country={b.get('country', '?')}")]
-    if code in ('ipapi_hosting', 'ipapi_proxy', 'mobile'):
-        return [ev('ip-api', f"hosting={a.get('hosting')}；proxy={a.get('proxy')}；mobile={a.get('mobile')}")]
-    if code == 'rdns': return [ev('ip-api', f"reverse={a.get('reverse', '')}")]
-    if code in ('scam_score', 'scam_datacenter', 'scam_flag', 'scam_asn_avg'):
-        return [ev('scamalytics', f"欺诈分={sc.get('score')}；标记={sc.get('flagged') or '无'}；是否有该 IP 自己的流量数据={'是' if sc.get('own_traffic') else '否'}")]
-    if code in ('not_native', 'iping_datacenter', 'iping_proxy', 'shared_users'):
-        return [ev('iping', f"类型={ip_.get('ip_type')}；用途={ip_.get('usage')}；代理={ip_.get('is_proxy')}；共用人数={ip_.get('shared')}")]
-    if code in ('ip2l_datacenter', 'ip2l_proxy', 'ip2l_threat', 'ip2l_fraud', 'ip2l_not_isp'):
-        x = d('ip2location')
-        return [ev('ip2location', f"Usage Type={x.get('usage_type')}；Anonymous Proxy={x.get('anonymous_proxy')}；Proxy Type={x.get('proxy_type')}；Threat={x.get('threat')}；Fraud Score={x.get('fraud_score')}")]
-    if code in ('ippure_datacenter', 'ippure_not_native'):
-        x = d('ippure')
-        return [ev('ippure', f"IP来源={x.get('source')}；IP属性={x.get('type')}；IPPure系数={x.get('score')}")]
-    if code == 'coffee_low': return [ev('net.coffee', f"信任分={cf.get('score')}/100")]
-    return []
-
-
-def _conclusion_evidence(ip, src):
-    """总结论（合格/不合格）的依据：5 个网站各自给了什么。"""
-    out = []
-    for k in ('ip-api', 'ipinfo', 'scamalytics', 'iping', 'net.coffee', 'ip2location', 'ippure'):
-        if k not in src:
-            continue
-        v = src[k]
-        dd = v['data'] if v['ok'] and v['data'] else None
-        if not dd:
-            t = ('这次没自动查到，没参与判断；请在浏览器里看（下方链接）' if k == 'ippure'
-                 else '没查到，这一项没参与判断')
-        elif k == 'ip-api': t = f"是否机房 hosting={dd.get('hosting')}；是否代理 proxy={dd.get('proxy')}"
-        elif k == 'ipinfo': t = f"org={dd.get('org', '?')}（本站只用来核对运营商、时区、国家）"
-        elif k == 'scamalytics':
-            fl = dd.get('flagged') or []
-            t = (f"标记={'、'.join(fl)}（标成了机房/代理，判不合格）" if fl
-                 else '标记=无（没有标成机房/代理）')
-        elif k == 'iping': t = f"类型={dd.get('ip_type')}；用途={dd.get('usage')}；代理={dd.get('is_proxy')}"
-        elif k == 'ippure': t = f"IP来源={dd.get('source')}；IP属性={dd.get('type')}；系数={dd.get('score')}"
-        elif k == 'ip2location': t = f"用途={dd.get('usage_type')}；匿名代理={dd.get('anonymous_proxy')}；代理类型={dd.get('proxy_type')}"
-        else: t = f"信任分={dd.get('score')}/100（只做提醒，不判不合格）"
-        out.append({'site': _SITE[k], 'text': t, 'url': _URL[k].format(ip=ip)})
-    return out
+def _carriers_hit(cc, *names):
+    for c in CARRIERS.get(cc, []):
+        if any(c.strip().lower() in (n or '').lower() for n in names):
+            return c.strip()
+    return None
 
 
 def judge(ip, src):
-    fails, warns, goods, infos = [], [], [], []
+    items = []
 
-    def add(lst, code, msg): lst.append({'code': code, 'msg': msg})
-    a = src['ip-api']['data'] if src['ip-api']['ok'] else None
-    b = src['ipinfo']['data'] if src['ipinfo']['ok'] else None
+    def add(site, key, label, value, status, rule, code=None):
+        items.append({'site': SITE.get(site, site), 'src': site, 'key': key, 'label': label,
+                      'value': '' if value is None else str(value), 'status': status, 'rule': rule,
+                      'url': URL[site].format(ip=ip) if site in URL else '', 'code': code or f'{site}.{key}'})
 
-    s = src['scamalytics']
-    if s['ok']:
-        d = s['data']
-        if d['score'] >= 10:
-            add(warns, 'scam_score', f"Scamalytics 欺诈分 {d['score']}（样板是 4；用户见过 50 多也能用，只当注意点）")
-        if d['flagged']:
-            dc = 'Datacenter' in d['flagged'] or 'Server' in d['flagged']
-            add(fails, 'scam_datacenter' if dc else 'scam_flag', 'Scamalytics 标记了：' + '、'.join(d['flagged']))
-        if not d['own_traffic']:
-            add(infos, 'scam_asn_avg', 'Scamalytics 看不到这个 IP 自己的流量，分数是整个运营商的平均值，参考价值小')
+    def D(k):
+        v = src.get(k)
+        return v['data'] if v and v['ok'] and v['data'] else None
 
-    p = src['iping']
-    if p['ok']:
-        d = p['data']
-        if d['ip_type'] and d['ip_type'].lower() != 'native':
-            add(fails, 'not_native', f"iping 说不是原生 IP（{d['ip_type']}）")
-        if re.search(r'DCH|IDC|Data|Hosting', d['usage'] or '', re.I):
-            add(fails, 'iping_datacenter', f"iping 说用途像机房（{d['usage']}）")
-        if (d['is_proxy'] or '').lower() == 'true':
-            add(fails, 'iping_proxy', 'iping 说是代理')
-        if d['shared'] and '1-10' not in d['shared']:
-            add(warns, 'shared_users', f"iping 估计共用人数 {d['shared']}（最好是 1-10）")
+    a, b, sc, pg, cf, i2, pu, cv = (D(k) for k in SITE)
 
-    x = src.get('ip2location')
-    if x and x['ok']:
-        d = x['data']
-        ut = d['usage_type'] or ''
-        if 'DCH' in ut:
-            add(fails, 'ip2l_datacenter', f"IP2Location 说用途是数据中心/机房（{ut}）")
-        if (d['anonymous_proxy'] or '').lower() == 'yes' or (d['proxy_type'] or '-') not in ('-', ''):
-            add(fails, 'ip2l_proxy', f"IP2Location 的代理库收录了它（类型 {d['proxy_type']}）")
-        if ut and not re.search(r'ISP|MOB', ut):
-            add(warns, 'ip2l_not_isp', f"IP2Location 说用途是 {ut}，不是普通宽带/手机网络")
-        if (d['threat'] or '-') not in ('-', ''):
-            add(warns, 'ip2l_threat', f"IP2Location 标了威胁：{d['threat']}")
-        if d['fraud_score'] is not None and d['fraud_score'] >= 10:
-            add(warns, 'ip2l_fraud', f"IP2Location 欺诈分 {d['fraud_score']}（只当注意点）")
-
-    x = src.get('ippure')
-    if x and x['ok']:
-        d = x['data']
-        if re.search(r'机房|数据中心|IDC|托管', d['type'] or ''):
-            add(fails, 'ippure_datacenter', f"IPPure 说是{d['type']}")
-        if d['source'] and '原生' not in d['source']:
-            add(warns, 'ippure_not_native', f"IPPure 说 IP 来源是{d['source']}（不是原生）")
-
-    c = src['net.coffee']
-    if c['ok'] and c['data']['score'] < 80:
-        add(warns, 'coffee_low', f"net.coffee 信任分 {c['data']['score']}（样板是 100）")
-
+    # ---- ip-api
     if a:
-        if a.get('hosting'): add(fails, 'ipapi_hosting', 'ip-api 说是机房 IP')
-        if a.get('proxy'): add(fails, 'ipapi_proxy', 'ip-api 说是代理/VPN')
-        if a.get('mobile'): add(infos, 'mobile', '这是手机网络 IP')
-        as_, org, isp = a.get('as', ''), a.get('org', ''), a.get('isp', '')
-        carrier = next((x for x in CARRIERS if x in as_), None)
-        if not carrier:
-            add(warns, 'not_carrier', f'网络不属于常见的美国运营商（{as_}）')
-        elif carrier in org and carrier in isp:
-            add(goods, 'carrier_own', f'运营商自己在用（{carrier}），最干净的一类')
-        else:
-            add(warns, 'leased', f'{carrier} 的线路转租给了第三方（ISP={isp} / Org={org}），风险高一些')
-        if 'Business' in as_ or 'Enterprise' in as_ or 'Business' in isp:
-            add(infos, 'business', '登记的是企业线；很多网站仍会标成住宅/ISP，不矛盾')
+        add('ip-api', 'hosting', '是否机房 hosting', a.get('hosting'), 'fail' if a.get('hosting') else 'ok',
+            'True → 不合格；False → 合格')
+        add('ip-api', 'proxy', '是否代理/VPN proxy', a.get('proxy'), 'fail' if a.get('proxy') else 'ok',
+            'True → 不合格；False → 合格')
+        add('ip-api', 'isp', '运营商 AS / ISP / Org', f"{a.get('as', '')} / {a.get('isp', '')} / {a.get('org', '')}",
+            'info', '只显示；运营商是否主流、是否转租见下方「运营商」')
+        if a.get('mobile'):
+            add('ip-api', 'mobile', '手机网络', 'True', 'info', '只显示')
         if a.get('reverse'):
-            add(infos, 'rdns', f"有反查域名 {a['reverse']}，看一眼是不是以前某公司的服务器")
-        if b and b.get('timezone') and a.get('timezone'):
-            if b['timezone'] == a['timezone']:
-                add(goods, 'tz_agree', f"两个 IP 数据库查到的时区一致：{a['timezone']}（城市对不上不用管，只看时区）")
-            else:
-                add(warns, 'tz_disagree', f"两个 IP 数据库查到的时区不一致（{a['timezone']} / {b['timezone']}），多查几家取多数")
-        if b and b.get('country') and b['country'] != 'US' and a.get('countryCode') == 'US':
-            add(warns, 'country_disagree', f"ipinfo 说国家是 {b['country']}，不是美国")
+            add('ip-api', 'rdns', '反查域名', a['reverse'], 'info', '只显示；看一眼是不是以前某公司的服务器')
 
-    for lst in (fails, warns, goods, infos):
-        for it in lst:
-            it['evidence'] = _evidence(ip, src, it['code'])
-    checked = _checked_list(ip, src)
-    infos.insert(0, {'code': 'sources_checked', 'msg': '查了这些网站：' + '；'.join(
-        f"{c['name']}（{c['result']}）" for c in checked) + '；另有 IPinfo.CV 需要浏览器手动看'})
+    # ---- ipinfo.io
+    if b:
+        add('ipinfo', 'privacy', 'Privacy', b['privacy'], 'fail' if b['privacy'] == 'True' else 'ok',
+            'True → 不合格；False → 合格')
+        add('ipinfo', 'anycast', 'Anycast', b['anycast'], 'fail' if b['anycast'] == 'True' else 'ok',
+            'True → 不合格（CDN/大服务器 IP）；False → 合格')
+        t = (b['as_type'] or '').lower()
+        add('ipinfo', 'as_type', 'AS Type', b['as_type'],
+            'ok' if t == 'isp' else 'fail' if t == 'hosting' else 'info' if t == 'business' else 'warn',
+            'ISP → 合格；hosting → 不合格；business → 只显示；其它 → 注意')
+        for k in ('VPN', 'Proxy', 'Tor', 'Relay', 'Hosting', 'Residential Proxy'):
+            v = b.get('anon_' + k)
+            if v is not None:
+                add('ipinfo', 'anon_' + k, f'匿名检测 {k}', v, 'ok' if v == 'Not detected' else 'fail',
+                    '检测到 → 不合格；Not detected → 合格')
+        hd = b.get('hosted_domains')
+        if hd is not None:
+            n = int(re.sub(r'\D', '', hd) or 0)
+            add('ipinfo', 'hosted_domains', 'Hosted domains（IP 上挂的网站数）', hd, 'warn' if n > 0 else 'ok',
+                '大于 0 → 注意（家宽一般不挂网站）；0 → 合格')
+        hn = b.get('hostname')
+        if hn and hn not in ('—', '-'):
+            bad = re.search(r'vps|server|cloud|host|dedicated|colo', hn, re.I)
+            add('ipinfo', 'hostname', 'Hostname（主机名）', hn, 'warn' if bad else 'ok',
+                '含 vps/server/cloud/host → 注意；运营商格式 → 合格')
+        ab = b.get('abuse') or ''
+        if ab:
+            words = [w for w in re.findall(r'[a-z]{4,}', (b.get('asn') or '').lower()) if w not in ('communications', 'cable', 'business', 'internet', 'services', 'network')]
+            own = any(w in ab.lower() for w in words)
+            add('ipinfo', 'abuse', 'Abuse 联系人', ab, 'ok' if own else 'info',
+                '是运营商的邮箱 → 合格（段还归运营商管）；是别家 → 只显示（段已转给它管）')
 
+    # ---- Scamalytics
+    if sc:
+        lv, s_ = sc['level'], sc['score']
+        if s_ < 10:
+            st = 'ok'
+        else:
+            st = 'fail' if lv in ('high', 'very high') else 'warn'
+        add('scamalytics', 'score', '欺诈分', f"{s_}（{lv or '?'}）" + ('' if sc['own_traffic'] else '，运营商平均分'), st,
+            '<10 合格；10 以上注意；它判 high/very high → 不合格')
+        add('scamalytics', 'datacenter', 'Datacenter', sc['Datacenter'],
+            'fail' if sc['Datacenter'] == 'Yes' else 'ok' if sc['Datacenter'] == 'No' else 'info', 'Yes → 不合格；No → 合格')
+        bad_p = [k for k in SCAM_PROXY if sc.get(k) == 'Yes']
+        bad_b = [k for k in SCAM_BL if sc.get(k) == 'Yes']
+        if not bad_p and not bad_b:
+            add('scamalytics', 'all_green', '黑名单 5 项、代理 6 项、住宅代理 1 项', '全绿（都是 No）', 'ok',
+                '代理/住宅代理任一 Yes → 不合格；黑名单任一 Yes → 注意')
+        for k in bad_p:
+            add('scamalytics', k, k, 'Yes', 'fail', 'Yes → 不合格')
+        for k in bad_b:
+            add('scamalytics', k, f'黑名单 {k}', 'Yes', 'warn', 'Yes → 注意（家宽 IP 循环分配，可能是上一个用户留下的）')
+
+    # ---- iping
+    if pg:
+        t = (pg['ip_type'] or '').lower()
+        if t:
+            add('iping', 'ip_type', 'IP 类型（原生/广播）', pg['ip_type'], 'ok' if t == 'native' else 'fail',
+                'native 原生 → 合格；其它（广播）→ 不合格')
+        if pg['usage']:
+            dc = re.search(r'DCH|IDC|Data|Hosting', pg['usage'], re.I)
+            add('iping', 'usage', '使用类型', pg['usage'], 'fail' if dc else 'ok', '像机房（DCH/IDC/Hosting）→ 不合格')
+        if pg['is_proxy']:
+            add('iping', 'is_proxy', '是否代理', pg['is_proxy'], 'fail' if pg['is_proxy'].lower() == 'true' else 'ok',
+                'true → 不合格')
+        if pg['shared']:
+            add('iping', 'shared', '共用人数', pg['shared'], 'ok' if '1-10' in pg['shared'] else 'warn',
+                '1-10 → 合格；更多 → 注意')
+        if pg['threat']:
+            add('iping', 'threat', '威胁百分比', pg['threat'], 'info', '只显示（每次查都会变）')
+
+    # ---- ip.net.coffee
+    if cf:
+        if cf.get('score') is not None:
+            add('coffee', 'score', '评分', f"{cf['score']}/100", 'ok' if cf['score'] > 90 else 'warn',
+                '>90 合格；≤90 注意')
+        if not cf.get('score_only'):
+            def cadd(key, label, v, st, rule):
+                if v is not None:
+                    add('coffee', key, label, v, st, rule)
+            v = cf.get('native')
+            cadd('native', 'IP 原生性', v, 'ok' if v and '原生' in v else 'fail', '原生 → 合格；广播 → 不合格')
+            v = cf.get('mark')
+            cadd('mark', '标记（IP 属性）', v, 'ok' if v and '住宅' in v else 'fail' if v and re.search('机房|数据中心|托管', v)
+                 else 'warn', '住宅 → 合格；机房 → 不合格；其它 → 注意')
+            cadd('carrier_type', '运营商类型', cf.get('carrier_type'), 'info', '只显示（Business 也能用）')
+            cadd('bot', '人机流量（机器占比）', None if cf.get('bot') is None else f"机器 {cf['bot']}% / 人类 {cf.get('human')}%",
+                 _bot_status(cf.get('bot')), '机器 <30% 合格；30~50% 注意；≥50% 不合格')
+            v = cf.get('ai_app')
+            cadd('ai_app', '场景评估 AI应用', v, 'ok' if v in ('极佳', '推荐') else 'warn', '极佳/推荐 → 合格；其它 → 注意')
+            v = (cf.get('asn_type') or '').lower()
+            cadd('asn_type', 'ASN 自报类型', cf.get('asn_type'),
+                 'fail' if 'hosting' in v else 'ok' if re.search('residential|isp|backbone|cable|dsl|mobile', v) else 'info',
+                 'residential/isp/backbone → 合格；hosting → 不合格')
+            v = cf.get('bogon')
+            cadd('bogon', 'Bogon / 广播', v, 'ok' if v and v.startswith('否') else 'fail', '否（公网可达）→ 合格；是 → 不合格')
+            for key, label in (('risk_mark', '风险标记'), ('abuse', '滥用等级'), ('honeypot', 'HTTP 蜜罐黑名单')):
+                v = cf.get(key)
+                cadd(key, label, v, 'ok' if v and re.search('未发现|纯净', v) else 'warn', '无/纯净 → 合格；有记录 → 注意')
+            v = cf.get('rpki')
+            cadd('rpki', 'RPKI', v, 'warn' if v and 'Invalid' in v else 'ok', 'Valid/NotFound → 合格；Invalid → 注意（疑似路由劫持）')
+            for key, label in (('vpn', 'VPN'), ('proxy', '代理'), ('tor', 'Tor'), ('crawler', '爬虫/机器人')):
+                v = cf.get(key)
+                cadd(key, label, v, 'ok' if v == '未检测到' else 'fail', '未检测到 → 合格；检测到 → 不合格')
+            cadd('location', '多源地理位置', cf.get('location'), 'info', '只显示（城市对不上是正常的）')
+
+    # ---- IP2Location
+    if i2:
+        for key, label in (('usage_type', 'Usage Type（用途）'), ('as_usage_type', 'AS Usage Type')):
+            v = i2.get(key) or ''
+            if v:
+                add('ip2location', key, label, v, 'fail' if 'DCH' in v else 'ok' if re.search(r'\((ISP|MOB)\)', v) else 'warn',
+                    'ISP/MOB → 合格；含 DCH（机房）→ 不合格；其它（COM/ORG…）→ 注意')
+        v = i2.get('anonymous_proxy')
+        add('ip2location', 'anonymous_proxy', 'Anonymous Proxy', v, 'fail' if v == 'Yes' else 'ok', 'Yes → 不合格')
+        for key, label in (('proxy_type', 'Proxy Type'), ('proxy_usage_type', 'Proxy Usage Type'), ('provider', 'Provider（代理商）')):
+            v = i2.get(key)
+            if v is not None:
+                add('ip2location', key, label, v, 'ok' if v in ('-', '') else 'fail', '- → 合格；有值（被代理库收录）→ 不合格')
+        for key, label, rule in (('threat', 'Threat', '有标记 → 注意'), ('last_seen', 'Last Seen', '有日期（以前当过代理）→ 注意')):
+            v = i2.get(key)
+            if v is not None:
+                add('ip2location', key, label, v, 'ok' if v in ('-', '') else 'warn', '- → 合格；' + rule)
+        fs = i2.get('fraud_score')
+        if fs is not None:
+            add('ip2location', 'fraud_score', 'Fraud Score', fs, 'ok' if fs < 10 else 'warn' if fs < 70 else 'fail',
+                '<10 合格；10~69 注意；70 以上（高风险）不合格')
+        add('ip2location', 'category', 'Category', i2.get('category'), 'info', '只显示')
+        add('ip2location', 'net_speed', 'Net Speed（线路类型）', i2.get('net_speed'), 'info', '只显示')
+
+    # ---- IPPure
+    if pu:
+        v = pu.get('type') or ''
+        add('ippure', 'type', 'IP属性', v, 'ok' if '住宅' in v else 'fail' if re.search('机房|数据中心|IDC|托管', v) else 'warn',
+            '住宅 → 合格；机房 → 不合格')
+        v = pu.get('source') or ''
+        if v:
+            add('ippure', 'source', 'IP来源', v, 'ok' if '原生' in v else 'fail', '原生 → 合格；广播 → 不合格')
+        p = pu.get('score_pct')
+        add('ippure', 'score', 'IPPure系数', pu.get('score'), 'ok' if p is not None and p <= 15 else 'warn',
+            '0~15% 极度纯净 → 合格；其它 → 注意')
+        if pu.get('bot') is not None:
+            add('ippure', 'bot', '人机流量（机器占比）', f"{pu['bot']}%", _bot_status(pu['bot']),
+                '机器 <30% 合格；30~50% 注意；≥50% 不合格')
+
+    # ---- IPinfo.CV
+    if cv:
+        v = cv.get('net_type') or ''
+        if v:
+            add('ipinfocv', 'net_type', '网络类型', v, 'ok' if re.search('住宅|宽带|移动', v) else
+                'fail' if re.search('机房|云', v) else 'warn', '住宅/宽带 → 合格；机房/云服务 → 不合格')
+        else:                                              # 没数据不等于有问题
+            add('ipinfocv', 'net_type', '网络类型',
+                'IPinfo.CV 没有收录这个 IP' if cv.get('no_snapshot') else 'IPinfo.CV 这次没读到', 'info',
+                '没有数据 → 只说明，不影响结果')
+        if cv.get('score') is not None:
+            add('ipinfocv', 'score', 'CV 安全分', f"{cv['score']}/100（{cv.get('risk_level')}）",
+                'ok' if cv['score'] >= 90 else 'warn', '≥90 合格；<90 注意')
+        if cv.get('flags'):
+            hard = re.search('数据中心|机房|代理|VPN|Tor|匿名', cv['flags'])
+            add('ipinfocv', 'flags', '安全标记', cv['flags'], 'fail' if hard else 'warn', '数据中心/代理/VPN → 不合格；其它标记 → 注意')
+        if cv.get('sources'):
+            add('ipinfocv', 'sources', '多源交叉的数据源数', cv.get('sources'), 'info', '只显示')
+        if cv.get('registered_at'):
+            add('ipinfocv', 'registered', 'RIR 登记日期 / 最近变更', f"{cv['registered_at']} / {cv.get('last_changed') or '?'}",
+                'info', '只显示（最近才登记或刚换过主人的段，可能是新转租出去的）')
+        if cv.get('allocation_type'):
+            add('ipinfocv', 'allocation', '分配类型 / 登记名', f"{cv['allocation_type']} / {cv.get('reg_org') or '?'}（{cv.get('netblock')}）",
+                'info', '只显示（Assignment = 运营商分给某个客户用）')
+    items.append({'site': 'IPinfo.CV', 'src': 'ipinfocv', 'key': 'manual', 'label': 'AbuseIPDB、多源投票（可选，想看就自己查）',
+                  'value': '程序不查这几项。想看的话：打开网址 → 输入这个 IP → 点查询 → 过一下人机验证',
+                  'status': 'info', 'rule': CV_MANUAL_RULE, 'url': 'https://ipinfo.cv/', 'code': 'ipinfocv_manual'})
+
+    # ---- 跨站：国家、Claude 地区、运营商、所在时区
+    loc = _location(a, b, i2, cv, sc, cf)
+    cc = loc['country']
+    if cc:
+        if cc in CLAUDE_DENY:
+            add('ip-api', 'region', 'Claude 支持地区', f'{CLAUDE_DENY[cc]}（{cc}）', 'fail', 'Claude 不支持的地区 → 不合格',
+                code='claude_region')
+        elif cc not in CLAUDE_OK:
+            add('ip-api', 'region', 'Claude 支持地区', cc, 'fail', '不在 Anthropic 官方支持名单（anthropic.com/legal/supported-regions）→ 不合格',
+                code='claude_region')
+        elif cc == 'UA':
+            val, st = _ua_region(a, b, i2, cf)
+            add('ip-api', 'region', 'Claude 支持地区', val, st,
+                '官方名单写明乌克兰的克里米亚、顿涅茨克、赫尔松、卢甘斯克、扎波罗热除外：是这些地区 → 不合格；'
+                '别的地区 → 合格；查不出地区 → 注意', code='claude_region')
+        else:
+            add('ip-api', 'region', 'Claude 支持地区', cc, 'ok', '在 Anthropic 官方支持名单里 → 合格',
+                code='claude_region')
+        if len(loc['country_votes']) > 1:
+            add('ip-api', 'country_votes', '各网站说的国家', _votes_txt(loc['country_votes']), 'warn',
+                '各网站国家一致 → 合格；有网站说是别的国家 → 注意', code='country_disagree')
+    _carrier_items(ip, a, b, cf, i2, cc, add)
+    if loc['timezone']:
+        add('ip-api', 'tz', '最终所在地 → 建议时区', f"{loc['final']}（投票：{_votes_txt(loc['tz_votes'])}）", 'info',
+            '时区按各网站多数为准，平票以 ipinfo 为准；城市取投中这个时区的网站；各网站不一致但同一国家 → 只显示',
+            code='ip_timezone')
+
+    # ---- 汇总
+    items.sort(key=lambda x: ST_ORDER[x['status']])
+    fails = [x for x in items if x['status'] == 'fail']
+    warns = [x for x in items if x['status'] == 'warn']
     ok_n = sum(1 for v in src.values() if v['ok'])
     if fails:
-        verdict, head = 'FAIL', '不合格：' + '；'.join(f['msg'] for f in fails)
+        verdict = 'FAIL'
+        head = '不合格：' + '；'.join(f"{x['site']} {x['label']}={x['value']}" for x in fails[:4]) + \
+               (f' 等 {len(fails)} 项' if len(fails) > 4 else '')
     elif ok_n == 0:
-        verdict, head = 'ERROR', '所有数据源都没查到，检查网络/代理后重试'
+        verdict, head = 'ERROR', '所有网站都没查到，检查网络/代理后重试'
     else:
         verdict = 'PASS'
-        head = '合格：没有网站判成机房或代理，是原生 IP' + (f'（有 {len(warns)} 条提醒）' if warns else '')
-    return {'ip': ip, 'verdict': verdict, 'head': head, 'fails': fails, 'warns': warns,
-            'goods': goods, 'infos': infos, 'sources': src,
-            'checked': checked, 'head_evidence': _conclusion_evidence(ip, src), 'sources_failed': [k for k, v in src.items() if not v['ok']],
-            'manual_links': ([{'name': 'IPPure', 'url': 'https://ippure.com/?ip=' + ip}]
-                             if 'ippure' in src and not src['ippure']['ok'] else [])
-                            + [{'name': 'IPinfo.CV', 'url': 'https://ipinfo.cv/'}],
-            'sample': SAMPLE, 'note': NOTE}
+        head = f'合格：查了 {ok_n} 个网站，没有一项不合格' + (f'（有 {len(warns)} 条注意）' if warns else '')
+    r = {'ip': ip, 'verdict': verdict, 'head': head, 'items': items, 'location': loc,
+         'matrix': _matrix(a, b, sc, pg, cf, i2, pu, cv, loc, items), 'sources': src,
+         'sources_failed': [k for k, v in src.items() if not v['ok']],
+         'manual_links': [{'name': SITE[k], 'url': URL[k].format(ip=ip)} for k, v in src.items() if not v['ok']] +
+                         [{'name': 'IPinfo.CV 实时查询（可选：AbuseIPDB / 多源投票）', 'url': 'https://ipinfo.cv/'}],
+         'note': NOTE, 'version': VERSION}
+    _compat(r)
+    return r
+
+
+def _carrier_items(ip, a, b, cf, i2, cc, add):
+    """运营商：主流且自用 ✅；主流但转租 ⚠️；非主流 ⚠️（不推荐）；非主流且 IP2Location 用途不是 ISP/MOB ❌。"""
+    asname = ' / '.join(dict.fromkeys(x for x in [(a or {}).get('as'), (b or {}).get('asn'), (cf or {}).get('provider'),
+                                                  (cf or {}).get('asn_owner')] if x))
+    if not asname:
+        return
+    users = [x for x in [(a or {}).get('isp'), (a or {}).get('org'), (b or {}).get('company'), (cf or {}).get('company'),
+                         (i2 or {}).get('isp')] if x]
+    ev = f"ASN：{asname}；实际使用公司：{' / '.join(dict.fromkeys(users)) or '?'}"
+    if cc not in CARRIERS:
+        add('ip-api', 'carrier', '运营商', ev, 'info', f'没有 {cc} 的主流运营商名单，只显示', code='carrier')
+        return
+    hit = _carriers_hit(cc, asname)
+    if hit:
+        leased = [u for u in users if hit.lower() not in u.lower() and not _carriers_hit(cc, u)]
+        if leased:
+            add('ip-api', 'carrier', '运营商', f"{hit} 的段转租给了 {' / '.join(dict.fromkeys(leased))}（{ev}）", 'warn',
+                '主流运营商自用 → 合格；主流但转租给别家 → 注意（多数能用，出问题概率高一点）', code='leased')
+        else:
+            add('ip-api', 'carrier', '运营商', f'{hit} 自己在用（{ev}）', 'ok', '主流运营商自用 → 合格', code='carrier_own')
+        return
+    ut = (i2 or {}).get('usage_type') or ''
+    if ut and not re.search(r'\((ISP|MOB)\)', ut):
+        add('ip-api', 'carrier', '运营商', f'不是主流运营商，IP2Location 用途 {ut}（{ev}）', 'fail',
+            '非主流运营商且用途不是 ISP/手机 → 不合格（多半是包装出来的）', code='not_carrier')
+    else:
+        add('ip-api', 'carrier', '运营商', f'不是主流运营商（{ev}）', 'warn',
+            '非主流运营商 → 注意：不推荐，建议换主流运营商的 IP', code='not_carrier')
+
+
+def _ua_region(a, b, i2, cf):
+    """乌克兰 IP：看各站给的地区/城市名是不是官方除外的 5 个地区。返回（显示值, 状态）。"""
+    region = (a or {}).get('regionName') or ''
+    texts = [region, (a or {}).get('city'), (b or {}).get('city'), (i2 or {}).get('city'), (cf or {}).get('location')]
+    hit = UA_EXCLUDED.search(' | '.join(t for t in texts if t))
+    if hit:
+        return f'UA 除外地区（{hit.group(0)}）', 'fail'
+    if region:
+        return f'UA，{region}', 'ok'
+    return 'UA，查不出是哪个地区', 'warn'
+
+
+def _votes_txt(v):
+    return '；'.join(f"{k}：{'、'.join(s)}" for k, s in sorted(v.items(), key=lambda x: -len(x[1])))
+
+
+def _location(a, b, i2, cv, sc, cf):
+    tzv, ccv = {}, {}
+
+    def vote(dic, val, site):
+        if val:
+            dic.setdefault(val, []).append(site)
+    vote(tzv, (a or {}).get('timezone'), 'ip-api')
+    vote(tzv, (b or {}).get('timezone'), 'ipinfo')
+    vote(tzv, (i2 or {}).get('timezone'), 'IP2Location')
+    vote(tzv, (cv or {}).get('timezone'), 'IPinfo.CV')
+    vote(ccv, (a or {}).get('countryCode'), 'ip-api')
+    vote(ccv, (b or {}).get('country'), 'ipinfo')
+    vote(ccv, (i2 or {}).get('country'), 'IP2Location')
+    vote(ccv, (cv or {}).get('country'), 'IPinfo.CV')
+    vote(ccv, (sc or {}).get('country'), 'Scamalytics')
+
+    def pick(dic):
+        if not dic:
+            return ''
+        top = max(len(s) for s in dic.values())
+        cands = [k for k, s in dic.items() if len(s) == top]
+        for k in cands:
+            if 'ipinfo' in dic[k]:
+                return k
+        return cands[0]
+    tz, cc = pick(tzv), pick(ccv)
+    cities = [((b or {}).get('timezone'), (b or {}).get('city')),
+              ((a or {}).get('timezone'), ', '.join(x for x in [(a or {}).get('city'), (a or {}).get('regionName')] if x)),
+              ((i2 or {}).get('timezone'), (i2 or {}).get('city'))]
+    city = next((c for t, c in cities if c and t == tz), '') or next((c for t, c in cities if c), '')
+    off = None
+    if a and a.get('timezone') == tz and a.get('offset') is not None:
+        off = a['offset'] / 3600
+    elif tz in TZ_STD:
+        off = TZ_STD[tz]
+    utc = '' if off is None else 'UTC' + (f'{off:+g}' if off else '')
+    final = f"{city or '?'}（{cc}）→ {tz}" + (f'（{utc}）' if utc else '') if tz else ''
+    return {'timezone': tz, 'utc': utc, 'tz_votes': tzv, 'country': cc, 'country_votes': ccv, 'city': city,
+            'final': final, 'coffee_location': (cf or {}).get('location', '')}
+
+
+def _matrix(a, b, sc, pg, cf, i2, pu, cv, loc, items=()):
+    """同一件事各网站怎么说，排成一行（多源对照）。yes 判断「这个站说是」，用来算 x/n。"""
+    rows = []
+
+    def row(dim, vals, rule, status_fn, yes=None, word=''):
+        vals = {k: v for k, v in vals.items() if v not in (None, '')}
+        if not vals:
+            return
+        r = {'dim': dim, 'values': vals, 'status': status_fn(vals), 'rule': rule, 'count': ''}
+        if yes:
+            n = sum(1 for v in vals.values() if yes(v))
+            r['count'] = f'{n}/{len(vals)} 站说是{word}'
+            r['status'] = 'fail' if n else 'ok'
+        rows.append(r)
+    a, b, sc, pg, cf, i2, pu, cv = (x or {} for x in (a, b, sc, pg, cf, i2, pu, cv))
+    dc = {'ip-api': ('机房' if a.get('hosting') else '非机房') if a else None,
+          'ipinfo': ('机房' if b.get('anon_Hosting') not in (None, 'Not detected') or (b.get('as_type') or '').lower() == 'hosting'
+                     else '非机房') if b else None,
+          'Scamalytics': {'Yes': '机房', 'No': '非机房'}.get(sc.get('Datacenter')),
+          'iping': ('机房' if re.search(r'DCH|IDC|Data|Hosting', pg.get('usage') or '', re.I) else pg.get('usage')) if pg.get('usage') else None,
+          'ip.net.coffee': cf.get('mark'), 'IP2Location': i2.get('usage_type'), 'IPPure': pu.get('type'),
+          'IPinfo.CV': cv.get('net_type')}
+    row('住宅还是机房', dc, '任一网站说是机房 → 不合格', lambda v: 'ok',
+        yes=lambda x: x != '非机房' and bool(re.search('机房|数据中心|DCH|托管|云服务', x)), word='机房')
+    nat = {'iping': pg.get('ip_type'), 'ip.net.coffee': cf.get('native'), 'IPPure': pu.get('source')}
+    row('原生还是广播', nat, '任一网站说是广播 → 不合格', lambda v: 'ok',
+        yes=lambda x: not ('native' in x.lower() or '原生' in x), word='广播')
+    px = {'ip-api': ('代理' if a.get('proxy') else '无') if a else None,
+          'ipinfo': ('、'.join(k for k in ('VPN', 'Proxy', 'Tor', 'Relay', 'Residential Proxy')
+                              if b.get('anon_' + k) not in (None, 'Not detected')) or '无') if b else None,
+          'Scamalytics': ('、'.join(k for k in SCAM_PROXY if sc.get(k) == 'Yes') or '无') if sc else None,
+          'iping': ('代理' if (pg.get('is_proxy') or '').lower() == 'true' else '无') if pg.get('is_proxy') else None,
+          'ip.net.coffee': ('、'.join(k for k in ('vpn', 'proxy', 'tor', 'crawler') if cf.get(k) not in (None, '未检测到')) or '无')
+          if cf and not cf.get('score_only') else None,
+          'IP2Location': (i2.get('proxy_type') if i2.get('proxy_type') not in ('-', '') else '无') if i2 else None}
+    row('代理 / VPN', px, '任一网站检测到 → 不合格', lambda v: 'ok', yes=lambda x: x != '无', word='代理')
+    # 纯净度 / 欺诈分：状态取各站对应项里最差的
+    pure_codes = {'scamalytics.score', 'coffee.score', 'ippure.score', 'ip2location.fraud_score', 'ipinfocv.score'}
+    pure_st = [x['status'] for x in items if x['code'] in pure_codes and x['status'] != 'info']
+    pure = {'Scamalytics 欺诈分': sc.get('score'), 'ip.net.coffee 评分': cf.get('score'),
+            'IPPure 系数': pu.get('score'), 'IP2Location 欺诈分': i2.get('fraud_score'),
+            'IPinfo.CV 安全分': cv.get('score'), 'iping 威胁': pg.get('threat')}
+    row('纯净度 / 欺诈分', pure, '各站自己的线（见上面各项）；有一项注意 → 注意',
+        lambda v: min(pure_st, key=lambda s_: ST_ORDER[s_]) if pure_st else 'info')
+    # 人机流量、国家：各站一致就按那个，有分歧（少数派）→ 注意
+    bot = {'ip.net.coffee': cf.get('bot'), 'IPPure': pu.get('bot')}
+
+    def bot_st(v):
+        sts = {_bot_status(x) for x in v.values()}
+        return sts.pop() if len(sts) == 1 else 'warn'
+    row('人机流量（机器占比 %）', bot, '各站都 <30% 合格；都 ≥50% 不合格；各站说法不一样 → 注意', bot_st)
+    row('国家', {s_: k for k, ss in loc['country_votes'].items() for s_ in ss}, '都一致 → 合格；有少数派 → 注意',
+        lambda v: 'ok' if len(set(v.values())) == 1 else 'warn')
+    row('时区', {s_: k for k, ss in loc['tz_votes'].items() for s_ in ss}, '多数为准；同一国家内不一致只显示',
+        lambda v: 'info')
+    co = {'ip-api': f"{a.get('isp', '')} / {a.get('org', '')}" if a else None, 'ipinfo': b.get('company'),
+          'ip.net.coffee': cf.get('company'), 'IP2Location': i2.get('isp'), 'IPinfo.CV 登记': cv.get('reg_org')}
+    row('实际使用公司', co, '和 ASN 运营商不是同一家 → 转租（注意，见「运营商」项）', lambda v: 'info')
+    return rows
+
+
+def _compat(r):
+    """兼容旧界面字段：fails / warns / goods / infos（每条带 evidence），checked，head_evidence。"""
+    def conv(x):
+        return {'code': x['code'], 'msg': f"{x['site']}　{x['label']}：{x['value']}",
+                'evidence': [{'site': x['site'], 'text': f"查到 {x['value']}；判据：{x['rule']}", 'url': x['url']}]}
+    by = {'fail': 'fails', 'warn': 'warns', 'ok': 'goods', 'info': 'infos'}
+    for k in by.values():
+        r[k] = []
+    for x in r['items']:
+        r[by[x['status']]].append(conv(x))
+    src = r['sources']
+    r['checked'] = []
+    for k, name in SITE.items():
+        if k not in src:
+            continue
+        mine = [x for x in r['items'] if x['src'] == k]
+        cnt = Counter(x['status'] for x in mine)
+        res = ('；'.join(f"{ST_ZH[s]} {n}" for s, n in sorted(cnt.items(), key=lambda y: ST_ORDER[y[0]]))
+               if src[k]['ok'] else '这次没自动查到，请在浏览器里看（下方链接）')
+        r['checked'].append({'name': name, 'ok': src[k]['ok'], 'result': res, 'url': URL[k].format(ip=r['ip'])})
+    r['head_evidence'] = [{'site': c['name'], 'text': c['result'], 'url': c['url']} for c in r['checked']]
 
 
 def check_ip(ip, proxy=None):
     t0 = time.time()
-    r = judge(ip.strip(), fetch_all(ip.strip(), proxy))
+    ip = ip.strip()
+    r = judge(ip, fetch_all(ip, proxy))
     r['seconds'] = round(time.time() - t0, 1)
     return r
 
 
 # ---------------- 查当前出口 ----------------
-def _local_offset():
-    lt = time.localtime()
-    return lt.tm_gmtoff if lt.tm_gmtoff is not None else -(time.altzone if lt.tm_isdst else time.timezone)
-
-
-def _fmt_off(sec):
-    h, m = divmod(abs(int(sec)) // 60, 60)
-    return f"UTC{'+' if sec >= 0 else '-'}{h}" + (f':{m:02d}' if m else '')
-
-
 def check_my_exit(proxy=None):
+    """拿当前出口 IP 再查质量。电脑时区对比不在这里做（归日常体检）。"""
     t0 = time.time()
     e1 = _try(lambda: json.loads(_get(f'http://ip-api.com/json/?fields={IPAPI_FIELDS}', proxy)))
-    e2 = _try(_ipinfo, '', proxy)
+    e2 = _try(lambda: json.loads(_get('https://ipinfo.io/json', proxy)))
     ip = (e1['data'] or {}).get('query') or (e2['data'] or {}).get('ip')
     base = {'exit': {'ip-api': e1, 'ipinfo': e2}, 'exit_ip': ip}
     if not ip:
-        return {**base, 'ip': '', 'verdict': 'ERROR', 'head': '拿不到出口 IP，检查网络/代理后重试',
+        return {**base, 'ip': '', 'verdict': 'ERROR', 'head': '拿不到出口 IP，检查网络/代理后重试', 'items': [],
                 'fails': [], 'warns': [], 'goods': [], 'infos': [], 'seconds': round(time.time() - t0, 1)}
     cc = (e1['data'] or {}).get('countryCode') or (e2['data'] or {}).get('country')
     if cc == 'CN':
-        return {**base, 'ip': ip, 'verdict': 'NO_PROXY',
-                'head': f'这次没走代理：出口是国内 IP {ip}。先打开代理再查',
-                'fails': [{'code': 'no_proxy', 'msg': f'出口是国内 IP（{ip}）'}], 'warns': [], 'goods': [], 'infos': [],
-                'seconds': round(time.time() - t0, 1)}
-
+        it = {'site': 'ip-api.com', 'src': 'ip-api', 'key': 'exit', 'label': '当前出口', 'value': f'中国 IP {ip}',
+              'status': 'fail', 'rule': '出口是中国 IP → 没走代理', 'url': 'http://ip-api.com/json/', 'code': 'no_proxy'}
+        r = {**base, 'ip': ip, 'verdict': 'NO_PROXY', 'head': f'这次没走代理：出口是国内 IP {ip}。先打开代理再查',
+             'items': [it], 'sources': {}, 'note': NOTE, 'version': VERSION}
+        _compat(r)
+        r['seconds'] = round(time.time() - t0, 1)
+        return r
     r = check_ip(ip, proxy)
     r.update(base)
     ip2 = (e2['data'] or {}).get('ip') if e2['ok'] else None
     if ip2 and ip2 != ip:
-        r['warns'].append({'code': 'exit_mismatch',
-                           'msg': f'http 和 https 的出口不一样（{ip} / {ip2}），可能有的流量走了别的线路'})
-    # 时区：系统 vs IP（用当前 UTC 偏移比，避开 Windows 时区名）
-    ipoff = (r['sources']['ip-api']['data'] or {}).get('offset') if r['sources']['ip-api']['ok'] else None
-    sysoff = _local_offset()
-    r['tz'] = {'system_offset': _fmt_off(sysoff), 'ip_offset': _fmt_off(ipoff) if ipoff is not None else '',
-               'ip_timezone': (r['sources']['ip-api']['data'] or {}).get('timezone', '')}
-    if ipoff is not None:
-        ok = int(ipoff) == int(sysoff)
-        sys_item = {'code': 'sys_tz_ok' if ok else 'sys_tz_mismatch',
-                    'msg': (f"电脑系统时区（{_fmt_off(sysoff)}）和 IP 所在时区一致" if ok else
-                            f"电脑系统时区是 {_fmt_off(sysoff)}，IP 在 {r['tz']['ip_timezone']}（{_fmt_off(ipoff)}），"
-                            f"网站能看出来；建议把系统时区改成 {r['tz']['ip_timezone']}"),
-                    'evidence': [{'site': '本机 + ip-api.com',
-                                  'text': f"电脑当前 UTC 偏移={_fmt_off(sysoff)}；IP 的偏移={_fmt_off(ipoff)}（{r['tz']['ip_timezone']}）",
-                                  'url': 'http://ip-api.com/json/'}]}
-        _place_tz_pair(r, sys_item, 'goods' if ok else 'warns')
-    if r['verdict'] == 'PASS':
-        n = len(r['warns'])
-        r['head'] = '合格：没有网站判成机房或代理，是原生 IP' + (f'（有 {n} 条提醒）' if n else '')
+        r['items'].append({'site': 'ip-api / ipinfo', 'src': 'ip-api', 'key': 'exit_mismatch', 'label': 'http 和 https 出口',
+                           'value': f'{ip} / {ip2}', 'status': 'warn', 'rule': '两个出口不一样 → 注意（有流量走了别的线路）',
+                           'url': 'http://ip-api.com/json/', 'code': 'exit_mismatch'})
+        r['items'].sort(key=lambda x: ST_ORDER[x['status']])
+        _compat(r)
     r['seconds'] = round(time.time() - t0, 1)
     return r
 
 
-def _place_tz_pair(r, sys_item, sys_list):
-    """两条时区紧挨着：「两个 IP 数据库」那条在前，「电脑系统时区」紧跟在后。
-    两条状态不同时，一起放进更严重的「提醒」里，免得被拆到两个分组。"""
-    db_item, db_list = None, None
-    for name in ('goods', 'warns'):
-        for i, x in enumerate(r[name]):
-            if x.get('code') in ('tz_agree', 'tz_disagree'):
-                db_item, db_list = r[name].pop(i), name
-                break
-        if db_item:
-            break
-    target = 'warns' if 'warns' in (sys_list, db_list) else 'goods'
-    if db_item and db_list == target:
-        r[target].insert(i, db_item)
-        r[target].insert(i + 1, sys_item)
-    else:
-        if db_item:
-            r[target].append(db_item)
-        r[target].append(sys_item)
-
-
+# ---------------- 文本报告 ----------------
 def to_text(r):
-    """给日志/上传用的纯文本报告。"""
-    out = [r['head'], f"IP：{r.get('ip', '')}   用时 {r.get('seconds', '?')} 秒"]
-    if r.get('head_evidence'):
-        out.append('【结论依据】')
-        out += [f"  - {e['site']}：{e['text']} {e['url']}" for e in r['head_evidence']]
-    for title, k in (('不合格', 'fails'), ('提醒', 'warns'), ('好的', 'goods'), ('说明', 'infos')):
-        if r.get(k):
-            out.append(f'【{title}】')
-            for x in r[k]:
-                out.append('  - ' + x['msg'])
-                for e in x.get('evidence', []):
-                    out.append(f"      依据：{e['site']} {e['text']} {e['url']}")
+    out = [r['head'], f"IP：{r.get('ip', '')}   用时 {r.get('seconds', '?')} 秒   规则版本 {VERSION}"]
+    loc = r.get('location') or {}
+    if loc.get('final'):
+        out.append(f"最终所在地：{loc['final']}")
+    for st in ('fail', 'warn', 'ok', 'info'):
+        xs = [x for x in r.get('items', []) if x['status'] == st]
+        if xs:
+            out.append(f'【{ST_ZH[st]}】')
+            for x in xs:
+                out.append(f"  - {x['site']}　{x['label']}：{x['value']}")
+                out.append(f"      判据：{x['rule']}　{x['url']}")
+    if r.get('matrix'):
+        out.append('【多源对照】')
+        for m in r['matrix']:
+            vals = '；'.join(f'{k}={v}' for k, v in m['values'].items())
+            cnt = f"，{m['count']}" if m.get('count') else ''
+            out.append(f"  - {m['dim']}（{ST_ZH[m['status']]}{cnt}）：{vals}")
     if r.get('sources_failed'):
-        out.append('没查到的数据源：' + '、'.join(r['sources_failed']))
+        out.append('没查到的网站：' + '、'.join(SITE.get(k, k) for k in r['sources_failed']))
     for l in r.get('manual_links', []):
         out.append(f"手动再看：{l['name']} {l['url']}")
-    if r.get('note'):
-        out.append(r['note'])
+    out.append(r.get('note', NOTE))
     return '\n'.join(out)
 
 
 if __name__ == '__main__':
     import sys
     args = sys.argv[1:]
-    px = None
-    if args and args[0].startswith('--proxy='):
-        px = args.pop(0).split('=', 1)[1]
-    for x in (args or ['me']):
-        print(to_text(check_my_exit(px) if x == 'me' else check_ip(x, px)))
-        print()
+    print(to_text(check_ip(args[0]) if args else check_my_exit()))
