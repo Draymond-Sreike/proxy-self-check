@@ -12,10 +12,14 @@ proxy: None = 用系统代理；'' = 直连；'http://127.0.0.1:7897' = 指定�
 状态：fail 不合格 / warn 注意 / ok 合格 / info 只显示。有一项 fail，整体就不合格。
 分流测试、Cloudflare 定位、电脑时区不归本模块（归日常体检）。
 """
+import base64
+import contextlib
 import json
 import os
 import re
 import shutil
+import socket
+import struct
 import subprocess
 import tempfile
 import time
@@ -23,7 +27,7 @@ import urllib.request
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
-VERSION = '2.4 (rules = 规则讨论_12-10.md, 2026-12-13)'
+VERSION = '2.7 (rules = 规则讨论_12-10.md, 2026-12-15)'
 UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36'
 TIMEOUT = 15
 NOTE = '合格只代表能用，不代表马上能用；最准的还是用浏览器搜几次 Google，看弹不弹验证。'
@@ -81,22 +85,27 @@ def _get(url, proxy):
 
 
 def _try(fn, *a):
+    t = time.time()
     try:
-        return {'ok': True, 'data': fn(*a), 'error': ''}
+        return {'ok': True, 'data': fn(*a), 'error': '', 'sec': round(time.time() - t, 1)}
     except Exception as e:  # noqa
-        return {'ok': False, 'data': None, 'error': f'{type(e).__name__}: {e}'}
+        return {'ok': False, 'data': None, 'error': f'{type(e).__name__}: {e}', 'sec': round(time.time() - t, 1)}
 
 
 def _try_retry(fn, *a):
     """抓失败就隔几秒再试一次。"""
     r = _try(fn, *a)
-    if r['ok']:
+    if r['ok'] or r['sec'] >= RETRY_ONLY_IF_FAST:          # 第一次已经耗到时限了，再来一次多半还是一样，别再拖
         return r
     time.sleep(RETRY_WAIT)
-    return _try(fn, *a)
+    r2 = _try(fn, *a)
+    r2['sec'] = round(r['sec'] + RETRY_WAIT + r2['sec'], 1)          # 两次加起来的总耗时
+    r2['tries'] = 2
+    return r2
 
 
 RETRY_WAIT = 3
+RETRY_ONLY_IF_FAST = 30                                     # 第一次超过这么多秒就不重试
 
 
 _BROWSERS = [r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',
@@ -111,7 +120,11 @@ def _render(url, proxy, budget_ms=12000, timeout=45):
     if not exes:
         raise RuntimeError('本机没有 Edge/Chrome')
     out = b''
+    deadline = time.time() + timeout                       # 几个浏览器共用一个总时限，不是各 45 秒
     for exe in exes:
+        left = deadline - time.time()
+        if left < 3:
+            break
         prof = tempfile.mkdtemp(prefix='ipcheck_')            # 每次单独的配置目录，几个页面可以同时开
         args = [exe, '--headless', '--disable-gpu', '--no-first-run', '--disable-extensions',
                 '--user-data-dir=' + prof, f'--virtual-time-budget={budget_ms}', '--dump-dom', url]
@@ -120,7 +133,7 @@ def _render(url, proxy, budget_ms=12000, timeout=45):
         elif proxy:
             args.insert(1, '--proxy-server=' + proxy)
         try:
-            out = subprocess.run(args, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL,
+            out = subprocess.run(args, capture_output=True, timeout=left, stdin=subprocess.DEVNULL,
                                  creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout
         except subprocess.TimeoutExpired:
             out = b''
@@ -131,6 +144,244 @@ def _render(url, proxy, budget_ms=12000, timeout=45):
     if len(out) <= 1000:
         raise RuntimeError('无界面浏览器没取到页面')
     return out.decode('utf-8', 'replace')
+
+
+# ---------------- 边开边看的取页面方式（IPPure 用）----------------
+# 老办法 _render 要等浏览器自己把整页跑完才一次性拿 DOM，慢的电脑超过 45 秒就白跑。
+# 这里让浏览器开着，每 0.4 秒看一眼页面，要的内容齐了就收；时限还是 45 秒，收尾一定关浏览器、删临时资料。
+class _RenderTimeout(RuntimeError):
+    def __init__(self, msg, html=''):
+        super().__init__(msg)
+        self.html = html                                   # 超时前最后看到的页面，用来判断真正原因
+
+
+class _WS:
+    """只够用的 WebSocket 客户端（DevTools 协议），只用标准库。"""
+
+    def __init__(self, url, timeout=15):
+        host, rest = url[len('ws://'):].split('/', 1)
+        h, port = host.split(':')
+        self.s = socket.create_connection((h, int(port)), timeout=timeout)
+        self.s.settimeout(timeout)
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.s.sendall((f'GET /{rest} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
+                        f'Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n').encode())
+        buf = b''
+        while b'\r\n\r\n' not in buf:
+            chunk = self.s.recv(4096)
+            if not chunk:
+                raise RuntimeError('DevTools 连接被关闭')
+            buf += chunk
+        self.buf = buf.split(b'\r\n\r\n', 1)[1]
+        self.n = 0
+
+    def _read(self, n):
+        while len(self.buf) < n:
+            chunk = self.s.recv(65536)
+            if not chunk:
+                raise RuntimeError('DevTools 连接被关闭')
+            self.buf += chunk
+        d, self.buf = self.buf[:n], self.buf[n:]
+        return d
+
+    def _send(self, obj):
+        data = json.dumps(obj).encode()
+        n = len(data)
+        hdr = bytearray([0x81])
+        if n < 126:
+            hdr.append(0x80 | n)
+        elif n < 65536:
+            hdr += bytes([0x80 | 126]) + struct.pack('>H', n)
+        else:
+            hdr += bytes([0x80 | 127]) + struct.pack('>Q', n)
+        mask = os.urandom(4)
+        self.s.sendall(bytes(hdr) + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+
+    def _recv(self):
+        msg = b''
+        while True:
+            b1, b2 = self._read(2)
+            n = b2 & 0x7f
+            if n == 126:
+                n = struct.unpack('>H', self._read(2))[0]
+            elif n == 127:
+                n = struct.unpack('>Q', self._read(8))[0]
+            msg += self._read(n)
+            if b1 & 0x80:
+                return json.loads(msg)
+
+    def call(self, method, **params):
+        self.n += 1
+        self._send({'id': self.n, 'method': method, 'params': params})
+        while True:
+            m = self._recv()
+            if m.get('id') == self.n:
+                return m.get('result', m)
+
+    def js(self, expr):
+        r = self.call('Runtime.evaluate', expression=expr, returnByValue=True)
+        return r.get('result', {}).get('value')
+
+    def close(self):
+        try:
+            self.s.close()
+        except OSError:
+            pass
+
+
+_LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # 连本机调试口不走代理
+
+
+def _kill_tree(p):
+    """只结束我们自己开的这个浏览器和它的子进程，不碰用户自己的窗口。"""
+    try:
+        subprocess.run(['taskkill', '/F', '/T', '/PID', str(p.pid)], capture_output=True, timeout=15,
+                       stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    except Exception:  # noqa
+        pass
+    try:
+        p.kill()
+    except Exception:  # noqa
+        pass
+    try:
+        p.wait(5)
+    except Exception:  # noqa
+        pass
+
+
+def _rm_dir(path, tries=20, wait=0.5):
+    for _ in range(tries):                                 # 浏览器的子进程刚退出时文件还可能被占着，等一下再删
+        try:
+            shutil.rmtree(path)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            time.sleep(wait)
+            continue
+        time.sleep(0.3)                                    # 刚被结束的进程可能还补写一下，隔一会儿确认真没了
+        if not os.path.exists(path):
+            return True
+    shutil.rmtree(path, ignore_errors=True)
+    return not os.path.exists(path)
+
+
+def _sweep_stale(max_age=3600):
+    """清掉以前异常退出遗留的临时资料目录（只动本模块建的 ipcheck_ 开头、超过 1 小时没动过的）。"""
+    tmp = tempfile.gettempdir()
+    try:
+        names = os.listdir(tmp)
+    except OSError:
+        return
+    for n in names:
+        d = os.path.join(tmp, n)
+        try:
+            if n.startswith('ipcheck_') and os.path.isdir(d) and time.time() - os.path.getmtime(d) > max_age:
+                shutil.rmtree(d, ignore_errors=True)
+        except OSError:
+            pass
+
+
+@contextlib.contextmanager
+def _browser_page(exe, proxy, deadline):
+    """开一个无界面浏览器（临时资料目录、随机调试端口），给出连好的页面；出来时一定关掉并删资料。"""
+    prof = tempfile.mkdtemp(prefix='ipcheck_')
+    p = ws = None
+    try:
+        args = [exe, '--headless', '--disable-gpu', '--no-first-run', '--disable-extensions',
+                '--remote-debugging-port=0', '--user-data-dir=' + prof, 'about:blank']
+        if proxy == '':
+            args.insert(1, '--no-proxy-server')
+        elif proxy:
+            args.insert(1, '--proxy-server=' + proxy)
+        p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        port, port_file = None, os.path.join(prof, 'DevToolsActivePort')
+        while time.time() < deadline and port is None:
+            if p.poll() is not None:
+                raise RuntimeError('浏览器一启动就退出了')
+            try:
+                with open(port_file, encoding='utf-8') as f:
+                    lines = f.read().split('\n')
+                if len(lines) > 1 and lines[1]:
+                    port = int(lines[0])
+            except (OSError, ValueError):
+                pass
+            if port is None:
+                time.sleep(0.2)
+        if port is None:
+            raise _RenderTimeout('浏览器没在时限内启动')
+        tabs = json.loads(_LOCAL.open(f'http://127.0.0.1:{port}/json/list', timeout=5).read())
+        ws = _WS(next(t for t in tabs if t.get('type') == 'page')['webSocketDebuggerUrl'])
+        yield ws
+    finally:
+        if ws:
+            try:
+                ws.call('Browser.close')                   # 先请浏览器自己正常退出
+            except Exception:  # noqa
+                pass
+            ws.close()
+        if p:
+            try:
+                p.wait(4)
+            except Exception:  # noqa
+                _kill_tree(p)                              # 4 秒还没退出就强制结束我们开的这个进程树
+        _rm_dir(prof)
+
+
+def _poll_until(get_html, ready, deadline, settle=8, log=None, now=time.time, sleep=time.sleep):
+    """反复看页面。ready(html) 返回 0=还没有 / 1=够用但可能还有字段在加载 / 2=齐了。
+    2 立刻收；1 再等 settle 秒（页面本来就没有的字段不能一直等），到点或到时限就收当时最新的那份；一直是 0 到时限就报超时。"""
+    t0 = now()
+    since, best, html = None, '', ''
+    while True:
+        html = get_html()
+        lv = ready(html)
+        if log:
+            log(round(now() - t0, 1), html, lv)
+        if lv >= 2:
+            return html
+        if lv == 1:
+            best = html
+            since = since if since is not None else now()
+            if now() - since >= settle:
+                return best
+        else:
+            since = None
+        if now() >= deadline:
+            if best:
+                return best
+            raise _RenderTimeout('页面在时限内没加载出要的内容', html)
+        sleep(0.4)
+
+
+def _render_until(url, proxy, ready, timeout=45, settle=8, log=None, block=()):
+    deadline = time.time() + timeout
+    exes = [b for b in _BROWSERS if os.path.exists(b)]
+    if not exes:
+        raise RuntimeError('本机没有 Edge/Chrome')
+    _sweep_stale()
+    errs, last = [], ''
+    for exe in exes:
+        if time.time() >= deadline:
+            break
+        try:
+            with _browser_page(exe, proxy, deadline) as ws:
+                if block:                                  # 不下载用不着的图片/地图，省带宽
+                    ws.call('Network.enable')
+                    ws.call('Network.setBlockedURLs', urls=list(block))
+                ws.call('Page.navigate', url=url)
+                return _poll_until(lambda: ws.js('document.documentElement.outerHTML') or '', ready, deadline,
+                                   settle, log)
+        except _RenderTimeout as e:                        # 时限用完了，不再换浏览器
+            last = e.html or last
+            errs.append(f'{os.path.basename(exe)}：{e}')
+            break
+        except Exception as e:  # noqa  这个浏览器起不来/连不上，换下一个
+            errs.append(f'{os.path.basename(exe)}：{type(e).__name__}: {e}')
+    msg = '；'.join(errs) or '无界面浏览器没取到页面'
+    if time.time() >= deadline:
+        raise _RenderTimeout(msg, last)
+    raise RuntimeError(msg)                                # 不是超时：浏览器起不来/连不上
 
 
 # ---------------- 解析（单独拆出来，方便离线测试） ----------------
@@ -332,10 +583,15 @@ def parse_ipinfocv(html):
         raise ValueError('IPinfo.CV 页面没有结果')
     ri = _idx(tk, '风险等级')
     sc = next((v for v in tk[ri + 1:ri + 4] if re.fullmatch(r'\d+/100', v)), None) if ri >= 0 else None
-    d = {'net_type': _after(tk, '网络类型'), 'risk_level': _after(tk, '风险等级'),
-         'score': int(sc.split('/')[0]) if sc else None, 'flags': _after(tk, '安全标记'),
-         'country': _after(tk, '国家代码'), 'timezone': _after(tk, '时区'), 'sources': _after(tk, '数据来源数'),
-         'org': _after(tk, '组织')}
+    labels = {'网络类型', '风险等级', '安全标记', '国家代码', '时区', '数据来源数', '组织', '详细信息'}
+
+    def val(label):                                        # 这一栏没内容时，下一个 token 是别的栏的标题，不能当值
+        v = _after(tk, label)
+        return None if v in labels else v
+    d = {'net_type': val('网络类型'), 'risk_level': val('风险等级'),
+         'score': int(sc.split('/')[0]) if sc else None, 'flags': val('安全标记'),
+         'country': val('国家代码'), 'timezone': val('时区'), 'sources': val('数据来源数'),
+         'org': val('组织')}
     return d
 
 
@@ -356,16 +612,100 @@ def _f_ipinfo(ip, proxy): return parse_ipinfo(_get(f'https://ipinfo.io/{ip}', pr
 def _f_scam(ip, proxy): return parse_scamalytics(_get(f'https://scamalytics.com/ip/{ip}', proxy))
 def _f_iping(ip, proxy): return parse_iping(_get(f'https://www.iping.cc/ip/{ip}', proxy))
 def _f_ip2l(ip, proxy): return parse_ip2location(_get(f'https://www.ip2location.com/{ip}', proxy))
-def _f_ippure(ip, proxy): return parse_ippure(_render(f'https://ippure.com/?ip={ip}', proxy), ip)
+
+
+_LOADING = re.compile(r'loading|加载|^[\s.…·\-–—]*$', re.I)
+
+
+def _loaded(v):
+    return bool(v) and not _LOADING.search(v)
+
+
+def _ippure_level(ip):
+    """IPPure 页面加载到哪了：0 还没有（含 IP 对不上、系数还是 Loading...）；1 类型和系数有了；2 来源、人机流量也有了。"""
+    def level(html):
+        try:
+            d = parse_ippure(html, ip)
+        except ValueError:
+            return 0
+        if not (_loaded(d['type']) and _loaded(d['score']) and d['score_pct'] is not None):
+            return 0
+        return 2 if _loaded(d['source']) and d['bot'] is not None else 1
+    return level
+
+
+def _cv_level(ip):
+    """IPinfo.CV 缓存页：页面上有这个 IP，网络类型和分数都有了才算齐（数据页面一出来就在，不用等整页 JS 跑完）。"""
+    def level(html):
+        if ip not in html:
+            return 0
+        try:
+            d = parse_ipinfocv(html)
+        except ValueError:
+            return 0
+        if not _loaded(d['net_type']):
+            return 0
+        return 2 if d['score'] is not None else 1
+    return level
+
+
+def _why(parse, ip, loading_msg):
+    """超时后，根据最后看到的页面说清是哪种原因（IP 对不上 / 一直在加载）。"""
+    def f(html):
+        if ip not in html:
+            return '页面里没有这个 IP 的结果'
+        try:
+            parse(html)
+        except ValueError as v:
+            return str(v)
+        return loading_msg
+    return f
+
+
+# 这些页面会下几 MB 的广告图、地图图块，和结果无关，挡掉更快（结果实测完全一样）
+RENDER_BLOCK = ('*.png', '*.jpg', '*.jpeg', '*.gif', '*.woff2', '*tile.openstreetmap.org*', '*cloudflareinsights.com*')
+IPPURE_BLOCK = RENDER_BLOCK
+
+
+def _render_fast(url, proxy, level, name, why, budget_ms=12000):
+    """边开边看地取页面（最多 45 秒）。取不到就抛 RuntimeError，写明原因；调试口用不了才退回老办法。"""
+    t0 = time.time()
+    try:
+        return _render_until(url, proxy, level, block=RENDER_BLOCK)
+    except _RenderTimeout as e:
+        if not e.html:
+            raise RuntimeError(f'{name} 没取到页面（{e}）') from None
+        raise RuntimeError(f'{name} {why(e.html)}（等满 45 秒）') from None
+    except RuntimeError:                                   # 浏览器起不来/被拦 → 退回老办法，只用剩下的时间
+        left = 45 - (time.time() - t0)
+        if left < 10:
+            raise
+        return _render(url, proxy, budget_ms=budget_ms, timeout=int(left))
+
+
+def _f_ippure(ip, proxy):
+    html = _render_fast(f'https://ippure.com/?ip={ip}', proxy, _ippure_level(ip), 'IPPure',
+                        _why(lambda h: parse_ippure(h, ip), ip, '结果一直停在「加载中」'))
+    d = parse_ippure(html, ip)
+    if not _loaded(d['source']):
+        d['source'] = None                                 # 页面没给来源，照旧当没有
+    return d
+
+
 def _f_cv(ip, proxy):
-    """缓存快照页（要浏览器）+ 登记信息接口，两个有一个查到就算查到。"""
+    """缓存快照页（要浏览器）+ 登记信息接口，两个有一个查到就算查到。两件事同时做。"""
     url = f'https://ipinfo.cv/ip/{ip}'
-    probe = _try(_get, url, proxy)
-    if 'Error 404' in probe['error']:                     # 网站没有这个 IP 的快照，不用开浏览器
-        page = {'ok': True, 'data': {'no_snapshot': True}, 'error': ''}
-    else:
-        page = _try_retry(lambda: parse_ipinfocv(_render(url, proxy, budget_ms=15000)))
-    tech = _try_retry(lambda: parse_cvtech(_get(f'https://ipinfo.cv/api/ip/technical?ip={ip}', proxy)))
+
+    def page_job():
+        probe = _try(_get, url, proxy)
+        if 'Error 404' in probe['error']:                  # 网站没有这个 IP 的快照，不用开浏览器
+            return {'ok': True, 'data': {'no_snapshot': True}, 'error': '', 'sec': probe['sec']}
+        return _try_retry(lambda: parse_ipinfocv(_render_fast(
+            url, proxy, _cv_level(ip), 'IPinfo.CV', _why(parse_ipinfocv, ip, '结果没加载完整'), budget_ms=15000)))
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        fp = ex.submit(page_job)
+        ft = ex.submit(_try_retry, lambda: parse_cvtech(_get(f'https://ipinfo.cv/api/ip/technical?ip={ip}', proxy)))
+        page, tech = fp.result(), ft.result()
     if not page['ok'] and not tech['ok']:
         raise RuntimeError(page['error'])
     return {**(page['data'] or {}), **(tech['data'] or {})}
@@ -652,6 +992,8 @@ def judge(ip, src):
     r = {'ip': ip, 'verdict': verdict, 'head': head, 'items': items, 'location': loc,
          'matrix': _matrix(a, b, sc, pg, cf, i2, pu, cv, loc, items), 'sources': src,
          'sources_failed': [k for k, v in src.items() if not v['ok']],
+         'failed_detail': [{'key': k, 'site': SITE.get(k, k), 'error': v.get('error', ''), 'seconds': v.get('sec')}
+                           for k, v in src.items() if not v['ok']],       # 每个没查到的网站：原因 + 耗时（写进报告用）
          'manual_links': [{'name': SITE[k], 'url': URL[k].format(ip=ip)} for k, v in src.items() if not v['ok']] +
                          [{'name': 'IPinfo.CV 实时查询（可选：AbuseIPDB / 多源投票）', 'url': 'https://ipinfo.cv/'}],
          'note': NOTE, 'version': VERSION}
@@ -892,6 +1234,8 @@ def to_text(r):
             out.append(f"  - {m['dim']}（{ST_ZH[m['status']]}{cnt}）：{vals}")
     if r.get('sources_failed'):
         out.append('没查到的网站：' + '、'.join(SITE.get(k, k) for k in r['sources_failed']))
+        for d in r.get('failed_detail', []):
+            out.append(f"  {d['site']}：{d['error'] or '没有返回'}" + (f"（用了 {d['seconds']} 秒）" if d.get('seconds') is not None else ''))
     for l in r.get('manual_links', []):
         out.append(f"手动再看：{l['name']} {l['url']}")
     out.append(r.get('note', NOTE))
