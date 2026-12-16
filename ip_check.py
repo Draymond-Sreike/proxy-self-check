@@ -27,7 +27,7 @@ import urllib.request
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
-VERSION = '2.7 (rules = 规则讨论_12-10.md, 2026-12-15)'
+VERSION = '2.8 (rules = 规则讨论_12-10.md, 2026-12-16)'
 UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36'
 TIMEOUT = 15
 NOTE = '合格只代表能用，不代表马上能用；最准的还是用浏览器搜几次 Google，看弹不弹验证。'
@@ -89,7 +89,7 @@ def _try(fn, *a):
     try:
         return {'ok': True, 'data': fn(*a), 'error': '', 'sec': round(time.time() - t, 1)}
     except Exception as e:  # noqa
-        return {'ok': False, 'data': None, 'error': f'{type(e).__name__}: {e}', 'sec': round(time.time() - t, 1)}
+        return {'ok': False, 'data': None, 'error': (str(e) if isinstance(e, _Quota) else f'{type(e).__name__}: {e}'), 'sec': round(time.time() - t, 1)}
 
 
 def _try_retry(fn, *a):
@@ -116,7 +116,7 @@ _BROWSERS = [r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',
 
 def _render(url, proxy, budget_ms=12000, timeout=45):
     """用本机 Edge/Chrome 无界面打开网页，等 JS 跑完再取页面。Edge 返回空就换下一个浏览器。"""
-    exes = [b for b in _BROWSERS if os.path.exists(b)]
+    exes = _browsers()
     if not exes:
         raise RuntimeError('本机没有 Edge/Chrome')
     out = b''
@@ -135,6 +135,8 @@ def _render(url, proxy, budget_ms=12000, timeout=45):
         try:
             out = subprocess.run(args, capture_output=True, timeout=left, stdin=subprocess.DEVNULL,
                                  creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout
+            if len(out) <= 1000:
+                _BAD_EXE.add(exe)                          # 没超时却什么都没给：这个浏览器在这台电脑上用不了，后面先用别的
         except subprocess.TimeoutExpired:
             out = b''
         finally:
@@ -153,6 +155,27 @@ class _RenderTimeout(RuntimeError):
     def __init__(self, msg, html=''):
         super().__init__(msg)
         self.html = html                                   # 超时前最后看到的页面，用来判断真正原因
+
+
+class _Refused(RuntimeError):
+    """网页打开了，但网站不给后台浏览器数据（12-16：有的电脑上 IPPure 的数据接口回 403）。"""
+
+
+class _Quota(RuntimeError):
+    """网站说今天的免费次数用完了（按出口 IP 算）。换什么浏览器都一样，不再试。"""
+
+
+_QUOTA_AT = {}                                             # 哪个网站、什么时候说用完的：1 小时内不再去问
+# 12-16：用用户自己的 Chrome 正常开一个窗口，读窗口里显示的字。由软件接上（参数 url, ready，返回网页内容）；
+# 单独用本模块时是 None，就如实报「网站拒绝了后台查询」。
+REAL_PAGE = None
+_REAL_FIRST = set()                                        # 后台被拒绝过的网站：这次运行里后面直接用上面的办法，不再白等
+_BAD_EXE = set()                                           # 一启动就退出的浏览器：这次运行里后面跳过它
+
+
+def _browsers():
+    have = [b for b in _BROWSERS if os.path.exists(b)]
+    return [b for b in have if b not in _BAD_EXE] or have
 
 
 class _WS:
@@ -174,6 +197,7 @@ class _WS:
             buf += chunk
         self.buf = buf.split(b'\r\n\r\n', 1)[1]
         self.n = 0
+        self.ev = []                                       # 浏览器推来的网络事件，看网站有没有拒绝
 
     def _read(self, n):
         while len(self.buf) < n:
@@ -217,6 +241,8 @@ class _WS:
             m = self._recv()
             if m.get('id') == self.n:
                 return m.get('result', m)
+            if str(m.get('method', '')).startswith('Network.') and len(self.ev) < 4000:
+                self.ev.append(m)
 
     def js(self, expr):
         r = self.call('Runtime.evaluate', expression=expr, returnByValue=True)
@@ -295,10 +321,13 @@ def _browser_page(exe, proxy, deadline):
             args.insert(1, '--proxy-server=' + proxy)
         p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        port, port_file = None, os.path.join(prof, 'DevToolsActivePort')
+        port, port_file, gone = None, os.path.join(prof, 'DevToolsActivePort'), None
         while time.time() < deadline and port is None:
-            if p.poll() is not None:
-                raise RuntimeError('浏览器一启动就退出了')
+            if p.poll() is not None:                       # 有的电脑上 Edge 会换个进程接着跑，多等 5 秒再下结论
+                gone = gone or time.time()
+                if time.time() - gone > 5:
+                    _BAD_EXE.add(exe)
+                    raise RuntimeError('浏览器一启动就退出了')
             try:
                 with open(port_file, encoding='utf-8') as f:
                     lines = f.read().split('\n')
@@ -354,9 +383,9 @@ def _poll_until(get_html, ready, deadline, settle=8, log=None, now=time.time, sl
         sleep(0.4)
 
 
-def _render_until(url, proxy, ready, timeout=45, settle=8, log=None, block=()):
+def _render_until(url, proxy, ready, timeout=45, settle=8, log=None, block=(), refused=None):
     deadline = time.time() + timeout
-    exes = [b for b in _BROWSERS if os.path.exists(b)]
+    exes = _browsers()
     if not exes:
         raise RuntimeError('本机没有 Edge/Chrome')
     _sweep_stale()
@@ -369,9 +398,20 @@ def _render_until(url, proxy, ready, timeout=45, settle=8, log=None, block=()):
                 if block:                                  # 不下载用不着的图片/地图，省带宽
                     ws.call('Network.enable')
                     ws.call('Network.setBlockedURLs', urls=list(block))
+                elif refused:
+                    ws.call('Network.enable')
                 ws.call('Page.navigate', url=url)
-                return _poll_until(lambda: ws.js('document.documentElement.outerHTML') or '', ready, deadline,
-                                   settle, log)
+
+                def look():
+                    h = ws.js('document.documentElement.outerHTML') or ''
+                    if refused and not ready(h):
+                        _quota_check(ws)
+                    if refused and not ready(h) and refused(ws.ev):
+                        raise _Refused('网站拒绝了后台查询')
+                    return h
+                return _poll_until(look, ready, deadline, settle, log)
+        except (_Refused, _Quota):                         # 换个后台浏览器也一样，直接交给上一层
+            raise
         except _RenderTimeout as e:                        # 时限用完了，不再换浏览器
             last = e.html or last
             errs.append(f'{os.path.basename(exe)}：{e}')
@@ -667,11 +707,13 @@ RENDER_BLOCK = ('*.png', '*.jpg', '*.jpeg', '*.gif', '*.woff2', '*tile.openstree
 IPPURE_BLOCK = RENDER_BLOCK
 
 
-def _render_fast(url, proxy, level, name, why, budget_ms=12000):
+def _render_fast(url, proxy, level, name, why, budget_ms=12000, refused=None):
     """边开边看地取页面（最多 45 秒）。取不到就抛 RuntimeError，写明原因；调试口用不了才退回老办法。"""
     t0 = time.time()
     try:
-        return _render_until(url, proxy, level, block=RENDER_BLOCK)
+        return _render_until(url, proxy, level, block=RENDER_BLOCK, refused=refused)
+    except (_Refused, _Quota):
+        raise
     except _RenderTimeout as e:
         if not e.html:
             raise RuntimeError(f'{name} 没取到页面（{e}）') from None
@@ -683,9 +725,69 @@ def _render_fast(url, proxy, level, name, why, budget_ms=12000):
         return _render(url, proxy, budget_ms=budget_ms, timeout=int(left))
 
 
+def _quota_check(ws):
+    """IPPure 的数据接口回了 {"ok":false,"message":"The quota is exhausted, come back tomorrow"} 就抛 _Quota。"""
+    seen = ws.__dict__.setdefault('quota_seen', set())
+    urls = {}
+    for m in list(ws.ev):
+        p = m.get('params') or {}
+        i = p.get('requestId')
+        if m['method'] == 'Network.requestWillBeSent':
+            r = p.get('request') or {}
+            if r.get('method') != 'OPTIONS' and re.search(r'/api/info/(ip-basic|ip-risk)/', r.get('url', '')):
+                urls[i] = 1
+        elif m['method'] == 'Network.loadingFinished' and i in urls and i not in seen:
+            seen.add(i)
+            body = str((ws.call('Network.getResponseBody', requestId=i) or {}).get('body') or '')
+            if re.search(r'"ok"\s*:\s*false', body) and 'quota' in body.lower():
+                _QUOTA_AT['ippure'] = time.time()
+                raise _Quota(QUOTA_MSG)
+
+
+QUOTA_MSG = 'IPPure 今天的免费次数用完了（它按出口 IP 每天限次数），明天再查'
+
+
+def _ippure_refused(ev):
+    """IPPure 结果栏要的两个数据接口（ip-basic / ip-risk）被拒绝或没要到，结果栏就不会出来，不用再等。"""
+    ids = {}
+    for m in ev:
+        p = m.get('params') or {}
+        i = p.get('requestId')
+        if m['method'] == 'Network.requestWillBeSent':
+            r = p.get('request') or {}
+            k = re.search(r'/api/info/(ip-basic|ip-risk)/', r.get('url', ''))
+            if k and r.get('method') != 'OPTIONS':
+                ids[i] = [k.group(1), None]
+        elif i in ids:
+            if m['method'] == 'Network.loadingFailed' and not p.get('canceled'):
+                ids[i][1] = False
+            elif m['method'] == 'Network.responseReceived':
+                ids[i][1] = (p.get('response') or {}).get('status', 0) < 400
+    by = {}
+    for k, ok in ids.values():
+        by.setdefault(k, []).append(ok)
+    return len(by) == 2 and all(all(x is False for x in v) for v in by.values())   # 两个都没要到才算；只坏一个时页面可能还会重试
+
+
 def _f_ippure(ip, proxy):
-    html = _render_fast(f'https://ippure.com/?ip={ip}', proxy, _ippure_level(ip), 'IPPure',
-                        _why(lambda h: parse_ippure(h, ip), ip, '结果一直停在「加载中」'))
+    url, lv = f'https://ippure.com/?ip={ip}', _ippure_level(ip)
+    html = err = None
+    if time.time() - _QUOTA_AT.get('ippure', 0) < 3600:
+        raise _Quota(QUOTA_MSG)
+    if 'ippure' not in _REAL_FIRST or not REAL_PAGE:
+        try:
+            html = _render_fast(url, proxy, lv, 'IPPure', _why(lambda h: parse_ippure(h, ip), ip, '结果一直停在「加载中」'),
+                                refused=_ippure_refused)
+        except _Quota:
+            raise
+        except RuntimeError as e:
+            err = e
+            if isinstance(e, _Refused):
+                _REAL_FIRST.add('ippure')
+    if html is None:
+        if not REAL_PAGE:
+            raise RuntimeError('IPPure 网站拒绝了后台查询') if isinstance(err, _Refused) else err
+        html = REAL_PAGE(url, lv)                          # 后台不行 → 用用户自己的 Chrome 开一个窗口读
     d = parse_ippure(html, ip)
     if not _loaded(d['source']):
         d['source'] = None                                 # 页面没给来源，照旧当没有

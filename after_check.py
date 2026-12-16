@@ -148,6 +148,8 @@ def span(s, e, ongoing=False):
 def is_windows_part(rid, name, app):
     s = (rid + ' ' + name + ' ' + app).lower()
     if 'edge' in s or 'webview' in s: return False     # 浏览器类不算「Windows 自带」，照样算漏洞
+    # 12-16：Windows 自带杀毒更新时自己加的规则，只放行 MsMpEng.exe 这个服务（按程序路径认，不按规则名；这两个文件夹普通程序写不进去）
+    if app and re.fullmatch(r'(%programdata%|[a-z]:\\programdata)\\microsoft\\windows defender\\platform\\[^\\]+\\msmpeng\.exe|(%programfiles%|[a-z]:\\program files)\\windows defender\\msmpeng\.exe', app.lower()): return True
     if app: return app.lower().startswith(('c:\\windows\\systemapps\\', '%systemroot%\\systemapps\\'))   # System32 里的 curl/powershell 能连任何地方，不算
     return bool(re.match(r'(microsoft|microsoftwindows|windows)[.\-_]', rid.lower()))
 
