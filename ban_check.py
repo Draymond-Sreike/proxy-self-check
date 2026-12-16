@@ -103,14 +103,30 @@ $pat = "''' + KEEP.replace('"', '`"') + r'''"
 $logs = @(''' + PSL([SVC + r'\*\logs\*.log'] + USER_LOGS) + r''')
 $cfg = @(''' + PSL(CONFIGS) + r''')
 "BEGIN|$([TimeZoneInfo]::Local.Id)|$([TimeZoneInfo]::Local.BaseUtcOffset)" | Out-File -FilePath $o -Encoding utf8
-foreach ($g in $logs) { foreach ($f in @(Get-ChildItem $g -EA SilentlyContinue)) {
-  "F|$($f.FullName)|$($f.Length)|$($f.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))" | Out-File -FilePath $o -Encoding utf8 -Append
+# 12-16：原来一行一行走 PowerShell 管道，日志多的电脑要 10 分钟；改成 .NET 直接读写，快几十倍。每读一段往 $psc_prog 写进度「#读了几个/一共几个/百分之几」
+$lg = @(); foreach ($g in $logs) { $lg += @(Get-ChildItem $g -EA SilentlyContinue) }
+$u8 = New-Object Text.UTF8Encoding $false
+$re = New-Object Text.RegularExpressions.Regex($pat, ([Text.RegularExpressions.RegexOptions]'IgnoreCase, CultureInvariant, Compiled'))
+$tot = 0; foreach ($f in $lg) { $tot += $f.Length }; if ($tot -le 0) { $tot = 1 }
+$n = 0; $dn = 0; $tk = [Diagnostics.Stopwatch]::StartNew()
+function Say-Prog([int]$k, [double]$b) { if ($psc_prog) { try { "#$k/$($lg.Count)/$([int][Math]::Min(99, $b * 100 / $tot))" | Out-File -FilePath $psc_prog -Encoding utf8 -Append } catch {} } }
+$w = New-Object IO.StreamWriter($o, $true, $u8)
+try { foreach ($f in $lg) {
+  $w.WriteLine("F|$($f.FullName)|$($f.Length)|$($f.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))")
+  $r = $null
   try {
-    $s = Get-Content -LiteralPath $f.FullName -TotalCount 1 -Encoding UTF8 -EA Stop; $e = Get-Content -LiteralPath $f.FullName -Tail 1 -Encoding UTF8 -EA Stop
-    "S|$s" | Out-File -FilePath $o -Encoding utf8 -Append; "E|$e" | Out-File -FilePath $o -Encoding utf8 -Append
-    Select-String -LiteralPath $f.FullName -Pattern $pat -Encoding UTF8 -EA Stop | ForEach-Object { 'L|' + $_.Line } | Out-File -FilePath $o -Encoding utf8 -Append -Width 4000
-  } catch { "ERR|$($_.Exception.Message)" | Out-File -FilePath $o -Encoding utf8 -Append }
-} }
+    $fs = New-Object IO.FileStream($f.FullName, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]'ReadWrite, Delete'), 1048576)
+    $r = New-Object IO.StreamReader($fs, $u8); $first = $null; $last = $null; $c = 0
+    while ($null -ne ($l = $r.ReadLine())) {
+      if ($null -eq $first) { $first = $l; $w.WriteLine('S|' + $l) }
+      if ($l) { $last = $l }
+      if ($re.IsMatch($l)) { $w.WriteLine('L|' + $l) }
+      if ((++$c % 2000) -eq 0 -and $tk.ElapsedMilliseconds -gt 1000) { Say-Prog $n ($dn + $fs.Position); $tk.Restart() }
+    }
+    if ($last) { $w.WriteLine('E|' + $last) }
+  } catch { $w.WriteLine("ERR|$($_.Exception.Message)") } finally { if ($r) { $r.Dispose() } }
+  $n++; $dn += $f.Length; Say-Prog $n $dn
+} } finally { $w.Dispose() }
 foreach ($g in $cfg) { foreach ($f in @(Get-ChildItem $g -EA SilentlyContinue)) {
   $m = (Select-String -LiteralPath $f.FullName -Pattern '^\s*mode:\s*(\S+)' -EA SilentlyContinue | Select-Object -First 1)
   "M|$($f.FullName)|$($f.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))|$(if ($m) { $m.Matches[0].Groups[1].Value } else { '' })" | Out-File -FilePath $o -Encoding utf8 -Append
@@ -224,6 +240,7 @@ def analyze(recs, files=(), cfgs=(), ban_text='', tzinfo='', vpn=(), extra=()):
     # 顾客给的日期只当参考：所选时间段里没有，但别的时间有，就用别的时间的记录下结论，并写明「日期可能记错」
     off = bool(ban and not ev and ev_all)
     if off: ev = ev_all
+    evid = {id(r) for r in ev}
     by = {k: [r for r in ev if r['kind'] == k] for k in 'ABC'}
     mid = (ban[0] + (ban[1] - ban[0]) / 2) if ban else None
     # 日志覆盖
@@ -272,7 +289,7 @@ def analyze(recs, files=(), cfgs=(), ban_text='', tzinfo='', vpn=(), extra=()):
             last = max(cl, key=lambda r: r['t'])
             out.append(f'参考：日志里最后一次连 Claude 是北京时间 {fmt(last["t"])}（{last["host"]}，{"直连" if last["kind"] in "ABCX" else "走 " + last["node"]}）；封号一般在这附近')
     if ban:
-        outside = [r for r in ev_all if r not in ev]
+        outside = [r for r in ev_all if id(r) not in evid]
         if outside: out.append(f'另外：查的时间段以外还有 {len(outside)} 条直连记录，见最后「其它时间的直连记录」')
     out.append('')
     out.append(f'【直连证据】A 全局直连 {len(by["A"])} 条，B 没命中规则走直连 {len(by["B"])} 条，C 海外网站命中国内规则 {len(by["C"])} 条')
@@ -288,7 +305,7 @@ def analyze(recs, files=(), cfgs=(), ban_text='', tzinfo='', vpn=(), extra=()):
     fail = [r for r in dd if '连接失败' in r['via']]   # 走代理但连接失败：不是一个节点，不计入节点数
     nodes = {}
     for r in dd:
-        if r in fail: continue
+        if '连接失败' in r['via']: continue   # 12-16：原来写 r in fail，两份几万条逐条比，日志多的电脑要好几分钟
         nodes.setdefault(r['node'], [r['t'], r['t'], 0]); nodes[r['node']][1] = r['t']; nodes[r['node']][2] += 1
     for n, (a, b, c) in sorted(nodes.items(), key=lambda x: x[1][0]):
         out.append(f'  走「{n}」{c} 条，{fmt(a)} ~ {fmt(b)}')
@@ -338,7 +355,7 @@ def analyze(recs, files=(), cfgs=(), ban_text='', tzinfo='', vpn=(), extra=()):
     raw = [r for r in ev]
     out += ['', '【日志原文】（只有上面的直连证据）'] + [r['raw'] for r in raw[:100]]
     if ban:
-        outside = sorted([r for r in ev_all if r not in ev], key=lambda r: r['t'] or dt.datetime.min.replace(tzinfo=BJ))
+        outside = sorted([r for r in ev_all if id(r) not in evid], key=lambda r: r['t'] or dt.datetime.min.replace(tzinfo=BJ))
         if outside: out += ['', '【其它时间的直连记录】'] + [f'  {fmt(r["t"])} {r["kind"]} {r["host"]}:{r["port"]}  {r["raw"]}' for r in outside[:50]]
     return {'verdict': verdict, 'off_window': off, 'head': head, 'counts': {k: len(v) for k, v in by.items()}, 'report': '\n'.join(out), 'events': ev}
 
