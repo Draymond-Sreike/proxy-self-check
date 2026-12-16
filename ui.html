@@ -120,7 +120,7 @@ button{font:inherit}
 .tl.ok .big{color:var(--ok)}.tl.bad .big{color:var(--bad)}.tl.note .big{color:var(--note)}
 .sc.r{background:var(--bad)}.sc.g{background:#c9ced8;color:#3d4554}.sc.w{background:var(--note)}
 .sc.p{background:#fff;color:#9aa3b5;border:1.5px dashed #b9c0cc;animation:breathe 1.4s ease-in-out infinite,breathet 1.4s ease-in-out infinite;animation-delay:var(--bd,0ms)}
-.pgb{margin:8px 0 2px;max-width:720px}.vc .pgb{margin-top:10px}#detail>.pgb{margin:10px 22px}.pip{font-size:12.5px;min-width:104px}.rpg .pip{min-width:150px;max-width:230px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rpg .dpb{flex:1 1 200px;min-width:60px}.pgs{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;font-size:12px;color:#9aa3b5}.pgs span{display:inline-flex;align-items:center;gap:5px}.pgs i{width:13px;height:13px;border-radius:50%;border:1.5px solid #cfd5e1;box-sizing:border-box;font:700 9px/10px 'Segoe UI',sans-serif;text-align:center;font-style:normal}.pgs .ok{color:var(--ink)}.pgs .ok i{background:var(--ok);border-color:var(--ok);color:#fff}.pgs .run{color:var(--blue);font-weight:600}.pgs .run i{border-color:var(--blue);border-top-color:transparent;animation:pgsp .9s linear infinite}.pgs .run.w0 i{animation:none}@keyframes pgsp{to{transform:rotate(360deg)}}
+.pgb{margin:8px 0 2px;max-width:720px}.vc .pgb{margin-top:10px}#detail>.pgb{margin:10px 22px}.pip{font-size:12.5px;min-width:104px}.rpg .pip{flex:none;min-width:150px;max-width:280px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rpg .dpb{flex:1 1 200px;min-width:60px}.pgs{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;font-size:12px;color:#9aa3b5}.pgs span{display:inline-flex;align-items:center;gap:5px}.pgs i{width:13px;height:13px;border-radius:50%;border:1.5px solid #cfd5e1;box-sizing:border-box;font:700 9px/10px 'Segoe UI',sans-serif;text-align:center;font-style:normal}.pgs .ok{color:var(--ink)}.pgs .ok i{background:var(--ok);border-color:var(--ok);color:#fff}.pgs .run{color:var(--blue);font-weight:600}.pgs .run i{border-color:var(--blue);border-top-color:transparent;animation:pgsp .9s linear infinite}.pgs .run.w0 i{animation:none}@keyframes pgsp{to{transform:rotate(360deg)}}
 .reb{flex:none;align-self:flex-start;border:1px solid #cddcff;background:var(--blue2);color:var(--blue);border-radius:99px;padding:3px 12px;font-size:12px;cursor:pointer;white-space:nowrap;margin-left:6px}.reb:hover{border-color:var(--blue)}.reb:disabled{opacity:.6;cursor:default}.reb.all{margin:0;padding:5px 14px;font-size:12.5px}.ret{font-size:11px;color:var(--sub);margin-left:6px}
 .sc.n{background:#fff;color:#b5bccb;border:1.5px solid #e3e7ee}
 .sc.new{animation:pop .7s ease-out both;animation-delay:var(--nd,0ms)}
@@ -166,7 +166,7 @@ button{font:inherit}
 .skipbar{background:var(--notebg);color:#8a5a00;border-left:4px solid var(--note);border-radius:10px;padding:8px 12px;margin:0 0 10px;font-size:13px}
 .dbox{background:#fff;border-radius:16px;width:560px;max-width:92vw;max-height:82vh;overflow:auto;padding:18px 20px;box-shadow:0 20px 60px #0004;user-select:text}
 .dbox h3{position:sticky;top:-18px;background:#fff;z-index:2;margin:-18px -20px 4px!important;padding:18px 20px 8px;font-size:17px;display:flex;align-items:center;gap:8px}.dbox h3 .x{margin-left:auto;cursor:pointer;color:#9aa3b5;font-size:20px;font-weight:400}
-.dbox .rl{font-size:12px;color:var(--sub);margin-bottom:10px}.dbox .dr{display:flex;gap:10px;padding:9px 0;border-top:1px solid #f0f2f6;font-size:13px}.dbox .dr .dot{margin-top:5px}
+.dbox .rpg{position:sticky;top:30px;background:#fff;z-index:1;padding:2px 0 8px;margin-top:0}.dbox .rpg .dpb{min-width:36px}.dbox .rl{font-size:12px;color:var(--sub);margin-bottom:10px}.dbox .dr{display:flex;gap:10px;padding:9px 0;border-top:1px solid #f0f2f6;font-size:13px}.dbox .dr .dot{margin-top:5px}
 .dbox .dr>.dot{width:9px;height:9px;border-radius:50%;background:#c6cbd6;flex:none}.dbox .dr>.dot.ok{background:var(--ok)}.dbox .dr>.dot.bad{background:var(--bad)}.dbox .dr>.dot.note{background:var(--note)}
 .dbox .from{background:#f6f7f9;border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.7;margin:4px 0 6px}.dbox .dr.hit{background:#f1f4f9;border-radius:8px;padding-left:10px;padding-right:8px;border-top-color:transparent;box-shadow:inset 3px 0 0 #1d2433;margin-bottom:4px}
 .dbox .dr .v{font-weight:600}.dbox .dr .j{font-size:12px;color:var(--sub);margin-top:2px}.dbox .dr .lk{font-size:12px;margin-left:auto;white-space:nowrap}
@@ -292,7 +292,7 @@ body{background:linear-gradient(180deg,#f5f7fc 0%,#eef1f8 100%)}
     </div>
     <div class="tb"><b>代理自检</b><span class="v" id="ver"></span><span class="sp"></span><span id="localBox"></span><button class="go" id="go">重新体检</button></div>
   </div>
-  <div class="sect">每天检查<i class="q" data-tip="点「开始体检」一键全查，一般 2～4 分钟：网络 ①–⑤（TUN、断网开关、IPv6、规则、出口组、DNS、探路、出口 IP 比对、时区地区）→ Chrome（语言、定位、插件、探路网页、你常用的 6 个测泄露网站、无插件裸测、实测 90 秒）。① 有红色就停。改过设置、重启、断过网后再查一次。装了新软件、改过防火墙或代理设置、重启电脑、断过网之后，回来再体检一次再用 Claude。">?</i><a id="qall">看完整结果 ›</a></div>
+  <div class="sect">每天检查<i class="q" data-tip="点「开始体检」一键全查，一般 2～4 分钟，慢的电脑可能要 10 分钟：网络 ①–⑤（TUN、断网开关、IPv6、规则、出口组、DNS、探路、出口 IP 比对、时区地区）→ Chrome（语言、定位、插件、探路网页、你常用的 6 个测泄露网站、无插件裸测、实测 90 秒）。① 有红色就停。改过设置、重启、断过网后再查一次。装了新软件、改过防火墙或代理设置、重启电脑、断过网之后，回来再体检一次再用 Claude。">?</i><a id="qall">看完整结果 ›</a></div>
   <div class="list" id="daily"></div>
  </div>
  <div class="col">
@@ -411,7 +411,7 @@ async function start(k){
     const ps=info.profiles.filter(p=>!p.dir.startsWith('edge:'));let prof=info.last||(ps[0]&&ps[0].dir)||'';
     if(ps.length>1){
       const opts=ps.map(p=>`<option value="${esc(p.dir)}" ${p.dir===info.last?'selected':''}>${esc(p.name.replace(/^Chrome · /,''))}${p.dir===info.last?'（上次用的）':''}</option>`).join('');
-      if(!await form('开始体检',`<p style="margin:0 0 10px;color:#444">一般 2～4 分钟：网络检查（①–⑤）→ Chrome 检查（⑥，会自动打开探路网页和 Google，测完自动关掉；你常用的 6 个测泄露网站在后台打开，不弹窗口）。① 有红色就停。<b>软件不会打开 Claude</b>：Claude 走哪条路，是按规则算出来、再用走同一条路的网站代测的。</p><label>Chrome 用哪个用户（平时上 Claude 的那个）</label><select id="p_d">${opts}</select>`,'开始'))return;
+      if(!await form('开始体检',`<p style="margin:0 0 10px;color:#444">${esc(dayT())}：网络检查（①–⑤）→ Chrome 检查（⑥，会自动打开探路网页和 Google，测完自动关掉；你常用的 6 个测泄露网站在后台打开，不弹窗口）。① 有红色就停。<b>软件不会打开 Claude</b>：Claude 走哪条路，是按规则算出来、再用走同一条路的网站代测的。</p><label>Chrome 用哪个用户（平时上 Claude 的那个）</label><select id="p_d">${opts}</select>`,'开始'))return;
       prof=$('p_d').value||''}
     api.start('daily',prof);open('quick');return}   // 12-13 用户定：点开始体检直接跳到色块页，边查边看
   const lb=S&&(k.startsWith('ip')?S.busy2:S.busy);
@@ -593,7 +593,7 @@ function stOf(k){const x=sec(k);
   if(x.skipped)return['skip','没做成，再点一次'];
   if(x.blocked)return['skip','没做：'+x.blocked];
   if(k==='quick'||k==='browser'){   // 12-15：这一页是网络 + Chrome 两半，标题旁的结论合起来算；有一半没查完就不写「通过」
-    const q=sec('quick'),b=sec('browser'),n=((q&&q.fails)||0)+((b&&b.fails)||0);if(n)return['bad',n+' 项有问题'];if(!done('quick')||!done('browser')||[q,b].some(z=>z.lines.some(l=>l[0]==='note'&&/没查到|没测成/.test(l[1]))))return['skip','没查全']}
+    const q=sec('quick'),b=sec('browser'),n=((q&&q.fails)||0)+((b&&b.fails)||0);if(n)return['bad',n+' 项有问题'];if(!done('quick')||!done('browser')||[q,b].some(z=>z.lines.some(l=>l[0]==='note'&&MISS.test(l[1]))))return['skip','没查全']}
   if(x.fails)return['bad',x.fails+' 项有问题'];
   return['ok','通过'];}
 
@@ -614,11 +614,11 @@ function render(){
   $('hs').classList.toggle('reds',!!rm);$('hs').title=$('ht').title=full;   // 12-15：标题最多两行，鼠标放上去看全部
   {const b=!dr&&m.kind==='bad'&&!/没联网|没找到 Chrome/.test(m.text);$('chrb').innerHTML=b?'<b>暂时别登录 Claude</b>，先把下面红色的修好':'<b>请用 Chrome 登录和使用 Claude</b>，别的浏览器查不出问题';$('chrb').classList.toggle('stop',b)}
   $('hs').classList.toggle('one',!!dr&&!wait);   // 12-13：检查中说明只占一行（等点「是」时照常全显示）
-  {const p=s.dbusy&&s.dpct!=null;$('pb').style.display=$('pbt').style.display=p?'block':'none';if(p){$('pb').firstChild.style.width=s.dpct+'%';$('pbt').textContent='大约完成 '+s.dpct+'%（全部一般 2～4 分钟）';}}
+  {const p=s.dbusy&&s.dpct!=null;$('pb').style.display=$('pbt').style.display=p?'block':'none';if(p){$('pb').firstChild.style.width=s.dpct+'%';$('pbt').textContent='大约完成 '+s.dpct+'%（'+dayT()+'）';}}
   // 12-13：只有体检本身在跑时才写「检查中…」；别的检查（比如设定住宅 IP）在跑时写清楚在等谁
   {const own=s.dbusy||['quick','browser','local'].includes(s.busy);$('go').disabled=!!(s.busy||s.dbusy);
    $('go').textContent=own?'检查中…':s.busy?`等「${NAME[s.busy]||'当前检查'}」做完`:sec('quick')?'重新体检':'开始体检';}
-  document.querySelectorAll('.row[data-t]').forEach(e=>{const k=e.dataset.t,[c,t]=stOf(k),x=sec(k),st=e.querySelector('.st');st.className='st '+c;st.querySelector('span').textContent=t+(x&&x.done&&!x.skipped?' · '+x.time.slice(0,5):'')});
+  document.querySelectorAll('.row[data-t]').forEach(e=>{const k=e.dataset.t,[c,t]=stOf(k),x=sec(k),st=e.querySelector('.st');st.className='st '+c;st.querySelector('span').textContent=t+(x&&x.done&&!x.skipped?' · '+(x.last||x.time.slice(0,5)):'')});
   renderDaily();
   const h=s.home,hx=sec('setip'),hs=$('homeSt');
   $('homeT').textContent=h?`${h.ip}（${h.date} 记下）`:'还没设定（第一次用先点这里）';$('homeT').title=h&&h.node?'节点：'+h.node:'';
@@ -664,9 +664,11 @@ const DIM_LBL={'住宅还是机房':/hosting|AS Type|使用类型|标记（IP|^U
 // 12-16 用户定：别的检查也一关一关走进度。S.prog = 设定住宅 IP、断网开关守护、电脑安全、封号排查、Claude 实测；S.prog2 = 查 IP（每个 IP 一条）
 const hms=x=>x>=60?Math.floor(x/60)+' 分 '+(x%60)+' 秒':x+' 秒';
 // 12-16：单独重查的进度，一组一条（卡片里、详情窗口里都有）
-function reProg(){const L=(S&&S.busy==='recheck'&&S.rprog)||[];if(!L.length)return '';
+function reProg(own){const has=x=>own&&own.some(i=>i[3]===x.u)?0:1,L=[...((S&&S.busy==='recheck'&&S.rprog)||[])].sort((a,b)=>has(a)-has(b));if(!L.length)return '';   // own：详情窗口里先排这一段自己的
   const n=L.length,k=L.slice(0,3);return '<div class="pgb rpg">'+k.map(x=>`<div class="dpw"><b class="pip">${esc(x.name)}</b><div class="dpb"><i data-k="re-${esc(x.u)}" style="width:${x.st==='run'?Math.max(3,x.pct):0}%"></i></div><div class="dpt">${x.st==='wait'?'排队':x.st==='uac'?'🛡 等你点 Windows 的「是」':`已用 ${hms(x.el)}，${etaT(x.eta)}`}</div></div>`).join('')+(n>3?`<div class="dpt">还有 ${n-3} 项在查</div>`:'')+'</div>'}
-const RF=/（重查没测成，这是旧结果）/;
+const RF=/（重查没测成，这是旧结果）/,MISS=/没查到|没测成|没打开/;   // MISS：首页、标题、按钮、格子数的是同一批（和后台 missed() 一样）
+const rfT=t=>RF.test(t)?'重查没做成，先不算通过。上次的结果：'+String(t).replace(RF,''):t;
+const dayT=()=>(S&&S.dlen)||'一般 2～4 分钟，慢的电脑可能要 10 分钟';
 const etaT=e=>e<0?'这一步比平时慢，还在查':e>0?'大约还要 '+hms(e):'快好了';
 function progBlock(k){
   const p=S&&S.prog,q=S&&S.prog2;
@@ -827,7 +829,7 @@ const DSH=[[/无插件|裸测/,'裸测WebRTC'],[/插件/,'WebRTC插件'],[/探�
 function dshort(t){t=String(t).replace(/^[A-H]\d+ /,'');for(const [r,l] of DEX)if(r.test(t))return l;for(const [r,l] of DSH)if(r.test(t))return l;t=t.replace(/[（(].*$/,'').trim();const w=t.match(/^[A-Za-z][A-Za-z0-9.\-]*/);return w?(w[0].length>=5?w[0].slice(0,14):t.slice(0,w[0].length+4).trim()):t.slice(0,5)}   // 12-15：英文单词不截半个
 const DSTEP={a:'Clash 设置',guard:'断网开关',route:'走哪条路',leak:'防漏 IP',ip:'出口 IP',chrome:'Chrome',browser:'Chrome'};
 let DDAY=[],DWAS=false,DFIN=0,DCALLS=[];
-function showCalls(ck){const L=DCALLS.filter(c=>!ck||c[0]===ck);if(!L.length)return;drShow(ck==='bad'?`不合格的 ${L.length} 项`:ck==='note'?`提醒 ${L.length} 项`:'要看的几项','',L.map(([k,n,i])=>`<div class="dr"><span class="dot ${k}"></span><div><div><b>${esc(n)}</b>　${esc(i[1])}</div>${i[2]?`<div class="j">${esc(i[2])}</div>`:''}</div></div>`).join(''))}
+function showCalls(ck){const L=DCALLS.filter(c=>!ck||c[0]===ck);if(!L.length)return;drShow(ck==='bad'?`不合格的 ${L.length} 项`:ck==='note'?`提醒 ${L.length} 项`:'要看的几项','',L.map(([k,n,i])=>`<div class="dr"><span class="dot ${k}"></span><div><div><b>${esc(n)}</b>　${esc(rfT(i[1]))}</div>${i[2]?`<div class="j">${esc(i[2])}</div>`:''}</div></div>`).join(''))}
 function dsecs(){   // 12-14：查完后进度条那一行改写用时，结论卡查时和查完一样高
   const q=sec('quick'),b=sec('browser'),t=(+(q&&q.secs)||0)+(+(b&&b.secs)||0),f=x=>x>=60?Math.floor(x/60)+' 分 '+Math.round(x%60)+' 秒':Math.round(x)+' 秒';
   return `查完了${q&&q.time?'（'+esc(q.time.slice(0,5))+' 开始）':''}${t?' · 用时 '+f(t):''} · 点下面色块看每一项`}
@@ -848,7 +850,7 @@ function dailyCard(){
   const fin=!run0&&Date.now()-DFIN<1000;
   const run=run0||fin,bad=rows.filter(r=>r.st==='bad').length,doneN=rows.filter(r=>/^(ok|note|bad)$/.test(r.st)).length;
   const warns=[],fails=[];rows.forEach(r=>r.items.forEach(i=>{if(i[0]==='note')warns.push([r,i]);if(i[0]==='bad')fails.push([r,i])}));
-  const miss=warns.filter(w=>/没查到|没测成/.test(w[1][1])).length;   // 12-15：和首页一致，有「没查到」就不算合格
+  const miss=warns.filter(w=>MISS.test(w[1][1])).length;   // 12-15：和首页一致，有「没查到」就不算合格
   const cls=run?'na pend':bad?'bad':doneN<6||miss?'na':'ok',word=run?'检查中…':bad?'不合格':doneN<6||miss?'没查全':'合格';
   const cur=rows.find(r=>r.st==='run');
   const qs=(sec('quick')||{}).stopped||'',bs=(sec('browser')||{}).blocked||'';   // 12-16：写停下的原因，和首页一致
@@ -857,8 +859,8 @@ function dailyCard(){
     const z=sec(kk);if(z)for(const l of z.lines){if(l[0]==='route')try{RT=JSON.parse(l[1])}catch(e){}if(l[0]==='routex')try{RX=JSON.parse(l[1])}catch(e){}}}
   const rtl=RT?`<div class="rtl" title="Claude 走这条路（用 ${esc(RT.probe||'')} 代替 Claude 探的路，不碰 Claude）"><span class="n"><b>你的电脑</b></span>`+RT.hops.map(([t,v])=>`<i>→</i><span class="n"><b>${esc(t)}</b>${esc(v)}</span>`).join('')+`<i>→</i>`+(RX?`<span class="n ex"><b>出口</b>${esc(RX.ip||'')} · ${esc(RX.loc||'')}</span>`:`<span class="n wt"><b>出口</b>${run?'探路中…':'?'}</span>`)+`</div>`:run?`<div class="rtl"><span class="n"><b>你的电脑</b></span><i>→</i><span class="n wt"><b>路线</b>探路后显示…</span></div>`:'';   // 12-14 用户报：结论卡先矮后高，路线没出来时先占一行
   let h=`<div class="vc ${cls}" id="dcard"><div class="hero"><div class="badge">${run?'·':{ok:'✓',bad:'✗',na:'?'}[cls]}</div><div style="min-width:0;flex:1"><div class="vw">${word}</div>`+
-    `<div class="ipb" style="font:700 22px/1.3 'Microsoft YaHei UI','Segoe UI',sans-serif">${run?`正在：${esc(cur?nm(cur.id).replace(/^\S+ /,''):fin?'汇总结果':'准备中')}`:bad?`${bad} 段有问题，先按红色的改`:doneN<6?(qs?`体检停下了：${esc(qs)}，先别用 Claude`:bs?`Chrome 检查停下了：${esc(bs)}`:doneN===5&&!m.browser?'Chrome 还没查完，再查一次':'有几段没查到，再查一次'):miss&&warns.every(w=>!/没查到|没测成/.test(w[1][1])||RF.test(w[1][1]))?`有 ${new Set(warns.filter(w=>RF.test(w[1][1])).map(w=>w[1][3])).size} 项重查没做成，再重查一次`:miss?`有 ${miss} 项没查到${canRe()?'，重查这几项就行':'，等一会儿再查一次'}`:'这台电脑能放心用 Claude'}</div>${rtl}${run&&!fin&&S.status&&S.dpct==null?`<div class="wh" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%">${esc(S.status.replace(/^👉 /,''))}</div>`:''}${run&&(S.dpct!=null||fin)?`<div class="dpw"><div class="dpb"><i data-k="daily" style="width:${fin?100:S.dpct}%"></i></div><div class="dpt">${fin?'查完了，正在出结果…':`大约完成 ${S.dpct}%，`}${fin?'':S.deta>0?`还要约 ${S.deta>=60?Math.floor(S.deta/60)+' 分 '+(S.deta%60)+' 秒':S.deta+' 秒'}`:S.deta<0?'这一步比平时慢，还在查，请稍等…':'快好了…'}</div></div>`:!run&&doneN?`<div class="dpw"><div class="dpt" style="color:#6b7385;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${dsecs()}${doneN<6?` · <b style="color:var(--note)">${doneN}/6 段查完</b>`:''}${fails.length?` · <a class="gocalls" data-ck="bad" style="color:var(--bad);font-weight:700;cursor:pointer">${fails.length} 项不合格（点看）</a>`:''}${warns.length?` · <a class="gocalls" data-ck="note" style="color:var(--note);font-weight:700;cursor:pointer">${warns.length} 条提醒（点看）</a>`:''}</div></div>`:''}`+
-    (()=>{if(run||!canRe())return '';if(S.rq.length)return reProg();const us=[...new Set(warns.filter(w=>/没查到|没测成|没打开/.test(w[1][1])&&w[1][3]).map(w=>w[1][3]))];return miss&&us.length&&!bad?`<div style="margin-top:6px"><button class="reb all" id="reMiss" data-re="${esc(us.join('|'))}">${warns.some(w=>RF.test(w[1][1]))?'再重查这':'只重查没查到的'} ${us.length} 项</button></div>`:''})()+
+    `<div class="ipb" style="font:700 22px/1.3 'Microsoft YaHei UI','Segoe UI',sans-serif">${run?`正在：${esc(cur?nm(cur.id).replace(/^\S+ /,''):fin?'汇总结果':'准备中')}`:bad?`${bad} 段有问题，先按红色的改`:doneN<6?(qs?`体检停下了：${esc(qs)}，先别用 Claude`:bs?`Chrome 检查停下了：${esc(bs)}`:doneN===5&&!m.browser?'Chrome 还没查完，再查一次':'有几段没查到，再查一次'):miss&&warns.every(w=>!MISS.test(w[1][1])||RF.test(w[1][1]))?`有 ${new Set(warns.filter(w=>RF.test(w[1][1])).map(w=>w[1][3])).size} 项重查没做成，再重查一次`:miss?`有 ${miss} 项没查到${canRe()?'，重查这几项就行':'，等一会儿再查一次'}`:'这台电脑能放心用 Claude'}</div>${rtl}${run&&!fin&&S.status&&S.dpct==null?`<div class="wh" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%">${esc(S.status.replace(/^👉 /,''))}</div>`:''}${run&&(S.dpct!=null||fin)?`<div class="dpw"><div class="dpb"><i data-k="daily" style="width:${fin?100:S.dpct}%"></i></div><div class="dpt">${fin?'查完了，正在出结果…':`大约完成 ${S.dpct}%，`}${fin?'':S.deta>0?`还要约 ${S.deta>=60?Math.floor(S.deta/60)+' 分 '+(S.deta%60)+' 秒':S.deta+' 秒'}`:S.deta<0?'这一步比平时慢，还在查，请稍等…':'快好了…'}</div></div>`:!run&&doneN?`<div class="dpw"><div class="dpt" style="color:#6b7385;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${dsecs()}${doneN<6?` · <b style="color:var(--note)">${doneN}/6 段查完</b>`:''}${fails.length?` · <a class="gocalls" data-ck="bad" style="color:var(--bad);font-weight:700;cursor:pointer">${fails.length} 项不合格（点看）</a>`:''}${warns.length?` · <a class="gocalls" data-ck="note" style="color:var(--note);font-weight:700;cursor:pointer">${warns.length} 条提醒（点看）</a>`:''}</div></div>`:''}`+
+    (()=>{if(run||!canRe())return '';if(S.rq.length)return reProg();const us=[...new Set(warns.filter(w=>MISS.test(w[1][1])&&w[1][3]).map(w=>w[1][3]))];return miss&&us.length&&!bad?`<div style="margin-top:6px"><button class="reb all" id="reMiss" data-re="${esc(us.join('|'))}">${warns.some(w=>RF.test(w[1][1]))?'再重查这':'只重查没查到的'} ${us.length} 项</button></div>`:''})()+
     `</div></div>`;
   // 12-14 用户：「查完了又超过了下方的显示空间，根治」→ 有红/黄时不再加一行色块和一个黄色列表（版式固定），列表放到点开的弹窗里
   DCALLS=[...fails.map(([r,i])=>['bad',r,i]),...warns.map(([r,i])=>['note',r,i])].map(([k,r,i])=>[k,nm(r.id),i]);
@@ -928,7 +930,7 @@ function itemCard(k,pid,title,okHead,runHead,noteHead,idleHead,subs){
   let h=`<div class="vc ${cls}" id="dcard"><div class="hero"><div class="badge">${st==='run'?'·':{ok:'✓',bad:'✗',na:'?'}[cls]}</div><div style="min-width:0;flex:1"><div class="vw">${word}</div><div class="ipb" style="font:700 22px/1.3 'Microsoft YaHei UI','Segoe UI',sans-serif">${esc(head)}</div>`+
     (rr?reProg():'')+(st==='run'?progBlock(k):'')+(st==='run'&&!progBlock(k)&&S.status&&!/^(等你点「是」|👉)/.test(S.status)?`<div class="wh">${esc(S.status.replace(/^👉 /,''))}</div>`:'')+(st!=='run'&&subs&&subs.length?subs.map(t=>`<div class="wh" style="white-space:normal;line-height:1.6">${esc(t)}</div>`).join(''):'')+`</div></div>`;   // 要点「是」的提示上面黄条已经有了
   const calls=its.filter(i=>i[0]==='bad'||i[0]==='note');
-  if(calls.length&&st!=='run')h+=`<div class="calls" id="calls">${calls.map(i=>`<div class="call${i[0]==='bad'?' f':''}">${esc(i[1])}${i[2]?'　'+esc(i[2]):''}</div>`).join('')}</div>`;
+  if(calls.length&&st!=='run')h+=`<div class="calls" id="calls">${calls.map(i=>`<div class="call${i[0]==='bad'?' f':''}">${esc(rfT(i[1]))}${i[2]?'　'+esc(i[2]):''}</div>`).join('')}</div>`;
   h+=`<div class="mxh">查了什么<small>点色块看详情</small>${LEGEND.replace(/<span><i class="sc g"><\/i>和多数说法不同<\/span>/,'')}</div><div class="mx d1">`+dtile(r,0,title)+'</div></div>';
   return h}
 function dtile(r,n,name){
@@ -941,7 +943,7 @@ function dtile(r,n,name){
   const chips=slots.map(b=>{if(typeof b==='string')return `<span class="sc ${r.st?'p':'n'}" data-v="${esc(b)}：${r.st?'还在查':'还没查'}">${esc(b)}</span>`;
     const w=b.its.reduce((a,[i])=>(W2[i[0]]??3)<(W2[a]??3)?i[0]:a,'ok');
     const rq=canRe()&&b.its.some(([i])=>i[3]&&S.rq.includes(i[3]));
-    return `<span class="sc ${rq?'p':{ok:'',note:'w',bad:'r'}[w]??'g'}" data-dd="${n}" data-di="${b.its.map(x=>x[1]).join(',')}" data-v="${b.its.map(([i])=>esc(i[1])+(i[2]?'：'+esc(i[2]):'')).join('&#10;')}">${esc(b.l)}</span>`});
+    return `<span class="sc ${rq?'p':{ok:'',note:'w',bad:'r'}[w]??'g'}" data-dd="${n}" data-di="${b.its.map(x=>x[1]).join(',')}" data-v="${b.its.map(([i])=>esc(rfT(i[1]))+(i[2]?'：'+esc(i[2]):'')).join('&#10;')}">${esc(b.l)}</span>`});
   const st2=tcount(r);
   return `<div class="tl ${st==='wait'?'wait':st}" data-dd="${n}"><div class="tt2">${esc(name)}<span class="pill${st==='wait'?' o':''}">${pl}</span></div><div class="scs">${chips.join('')}</div><div class="cap cnt"><div class="cbar"><i class="${st2.c}" style="width:${st2.n?Math.round(st2.k*100/st2.n):0}%"></i></div><b>${st2.k}/${st2.n}</b></div></div>`}
 // 12-16 用户定：只写「9/19」，下面一条小进度条。数的是格子：查了几格 / 一共几格；颜色跟结果走（绿 / 橙 / 红）
@@ -949,8 +951,8 @@ function tgroup(r){const GRP={'BL WebRTC':'3 站 RTC','IPPure RTC':'3 站 RTC','
   const bk=[],by={};r.items.forEach((i,j)=>{if(i[0]==='info')return;const l=dshort(i[1]),g=GRP[l]||l;if(!by[g]){by[g]={l:g,its:[]};bk.push(by[g])}by[g].its.push([i,j])});return [bk,by]}
 function tcount(r){const [bk,by]=tgroup(r),plan=DPLAN[r.id]||[],fin=/^(ok|note|bad)$/.test(r.st)&&!(S&&(S.busy==='quick'||(r.id==='chrome'&&S.dbusy)));
   const n=fin?bk.length:plan.length+bk.filter(b=>!plan.includes(b.l)).length,ks=r.items.map(i=>i[0]);
-  const miss=bk.filter(b=>b.its.some(([i])=>i[0]==='note'&&/没查到|没测成|没打开/.test(i[1]))).length;   // 12-16：没查到的格子不算查完，不写 8/8
-  const rq=canRe()?bk.filter(b=>b.its.some(([i])=>i[3]&&S.rq.includes(i[3]))&&!b.its.some(([i])=>i[0]==='note'&&/没查到|没测成|没打开/.test(i[1]))).length:0;   // 正在重查的不算查完，不然一直写 19/19
+  const miss=bk.filter(b=>b.its.some(([i])=>i[0]==='note'&&MISS.test(i[1]))).length;   // 12-16：没查到的格子不算查完，不写 8/8
+  const rq=canRe()?bk.filter(b=>b.its.some(([i])=>i[3]&&S.rq.includes(i[3]))&&!b.its.some(([i])=>i[0]==='note'&&MISS.test(i[1]))).length:0;   // 正在重查的不算查完，不然一直写 19/19
   return {k:Math.max(0,bk.length-miss-rq),n:n||bk.length,c:ks.includes('bad')?'bad':ks.includes('note')?'note':'ok'}}
 // 12-16 用户定：能单独重查的格子都能只重查那一项。i[3] 是组号（必须一起查的几格是一组），i[4] 是单独重查的时间
 const canRe=()=>!!(S&&Array.isArray(S.rq)&&info&&info.units);   // 处理台那边没有，就不显示按钮
@@ -966,10 +968,10 @@ async function lockAck(){const r=await api.lock_ack();if(r&&!r.ok)await ask('没
 function reBtn(i){if(!canRe()||!i[3]||!info.units[i[3]])return '';const on=S.rq.includes(i[3]),[nm,sec,win]=U1(i[3]);
   return `<button class="reb" data-re="${esc(i[3])}" ${on||(S.busy&&S.busy!=='recheck')||S.dbusy?'disabled':''} title="重查：${esc(nm)}，约 ${sec} 秒${win?'，会打开 Chrome 测试窗口':''}">${on?'正在重查…':'重查'}</button>`}
 function drBody(n,hi){const r=DDAY[n],HI=String(hi).split(',').map(Number);
-  const un=canRe()?[...new Set(r.items.filter(i=>i[0]==='note'&&/没查到|没测成|没打开/.test(i[1])&&i[3]).map(i=>i[3]))]:[];
+  const un=canRe()?[...new Set(r.items.filter(i=>i[0]==='note'&&MISS.test(i[1])&&i[3]).map(i=>i[3]))]:[];
   const top=un.length>1?`<div class="rl"><button class="reb all" data-re="${esc(un.join('|'))}" ${un.every(u=>S.rq.includes(u))||S.dbusy||(S.busy&&S.busy!=='recheck')?'disabled':''}>只重查没查到的 ${un.length} 项</button></div>`:'';
   const go=canRe()&&r.id==='browser'&&(sec('browser')||{}).blocked&&!S.busy&&!S.dbusy&&!(sec('quick')||{}).fails?'<div class="rl"><button class="reb all" data-chr="1">接着查 Chrome（约 2 分钟，会打开测试窗口）</button></div>':'';
-  return (canRe()&&S.rq.length?reProg():'')+top+go+(r.items.length?r.items.map((i,j)=>`<div class="dr${HI.includes(j)?' hit':''}"><span class="dot ${canRe()&&i[3]&&S.rq.includes(i[3])?'':{ok:'ok',note:'note',bad:'bad'}[i[0]]||''}"></span><div style="flex:1;min-width:0"><div>${esc(i[1])}${i[4]?`<span class="ret">${esc(i[4])} 重查过</span>`:''}</div>${i[2]?`<div class="j">${esc(i[2])}</div>`:''}</div>${canRe()&&i[0]==='note'&&i[1]==='断网开关的锁断过'?'<button class="reb" data-ack="1">知道了</button>':''}${reBtn(i)}</div>`).join(''):`<div class="rl">还没查。这一段会查：</div>`+(CHK[r.id]||[]).map(t=>`<div class="dr"><span class="dot"></span><div class="j">${esc(t)}</div></div>`).join(''))}
+  return (canRe()&&S.rq.length?reProg(r.items):'')+top+go+(r.items.length?r.items.map((i,j)=>`<div class="dr${HI.includes(j)?' hit':''}"><span class="dot ${canRe()&&i[3]&&S.rq.includes(i[3])?'':{ok:'ok',note:'note',bad:'bad'}[i[0]]||''}"></span><div style="flex:1;min-width:0"><div>${esc(rfT(i[1]))}${i[4]?`<span class="ret">${esc(i[4])} 重查过</span>`:''}</div>${i[2]?`<div class="j">${esc(i[2])}</div>`:''}</div>${canRe()&&i[0]==='note'&&i[1]==='断网开关的锁断过'?'<button class="reb" data-ack="1">知道了</button>':''}${reBtn(i)}</div>`).join(''):`<div class="rl">还没查。这一段会查：</div>`+(CHK[r.id]||[]).map(t=>`<div class="dr"><span class="dot"></span><div class="j">${esc(t)}</div></div>`).join(''))}
 function drWire(){document.querySelectorAll('#drill [data-re]').forEach(e=>e.onclick=()=>recheck(e.dataset.re.split('|')));
   document.querySelectorAll('#drill [data-ack]').forEach(e=>e.onclick=lockAck);
   document.querySelectorAll('#drill [data-chr]').forEach(e=>e.onclick=()=>{drClose();api.start('browser',[info.last])})}
@@ -985,7 +987,7 @@ function renderDetail(){
   const k=view,busy=S&&(k.startsWith('ip')?S.busy2:S.busy),title=k==='off'?'关闭断网开关':NAME[k];
   let x=sec(k);
   const [c,t]=k==='off'?(x&&!x.done?['run','进行中…']:['',x?'做完了':'']):(k==='quick'||k==='browser')&&S&&S.dbusy?['run','检查中…']:stOf(k);
-  let h=`<div class="dh"><button class="back" id="bk">‹ 返回</button><span class="tt">${esc(title)}${INTRO[k]?`<i class="q" data-tip="${esc(INTRO[k])}">?</i>`:''}</span>${x?`<span class="tm">${x.time}</span>`:''}<span class="st ${c}" style="margin:0 0 0 6px"><i></i><span>${t}</span></span><span class="sp"></span>`+
+  let h=`<div class="dh"><button class="back" id="bk">‹ 返回</button><span class="tt">${esc(title)}${INTRO[k]?`<i class="q" data-tip="${esc(INTRO[k])}">?</i>`:''}</span>${x?`<span class="tm">${x.time}${x.last?`（最近重查 ${esc(x.last)}）`:''}</span>`:''}<span class="st ${c}" style="margin:0 0 0 6px"><i></i><span>${t}</span></span><span class="sp"></span>`+
     (k==='ban'&&x&&x.done?`<button class="back" id="bansend" style="margin-right:6px">发给我们看</button>`:'')+(k!=='off'?`<button class="redo" id="redo" ${busy?'disabled':''}>${k==='setip'?(S&&S.home?'重新设定':'开始设定'):x?'再查一次':'开始检查'}</button>`:'')+`</div>`;
   const pgOn=!!progBlock(k)&&!/^(等你点「是」|👉)/.test((k.startsWith('ip')?S.status2:S.status)||'');   // 有分步进度条时不再重复写一行字
   if(busy&&busy===k&&!pgOn&&!(/^(setip|ipme|ipq)$/.test(k)&&x&&!x.done)&&!((k==='quick'||k==='browser')&&!/^(等你点「是」|👉)/.test(S.status||''))){const st=k.startsWith('ip')?S.status2:S.status,w=(st||'').startsWith('等你点「是」')||(st||'').startsWith('👉');h+=`<div class="dstat${w?' w':''}">${((st||'').startsWith('等你点「是」')?'🛡 ':'')+esc((st||'').startsWith('等你点「是」')?'等你在 Windows 弹窗里点「是」：'+st.replace(/^等你点「是」：/,''):(st||'').replace(/^👉 /,''))}</div>`}
