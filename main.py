@@ -4,7 +4,7 @@
 import base64, shutil, hashlib, os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v4.8.0'
+VERSION = 'v4.8.1'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 DNS_SITES_MAX = 40         # DNS 泄露测试网站最多等的秒数（从开跑算起）
 SLOW_MS = 1500             # Claude（经出口）测速超过这个毫秒数算慢（12-12：平时 270–490ms，取约 3 倍）
@@ -2174,7 +2174,7 @@ const Q={};try{await fetch('https://www.google.com/generate_204',{mode:'no-cors'
 await fetch('/probe_result2?k='+K,{method:'POST',body:JSON.stringify(Q)});S.textContent='测完了。'})();
 </script>"""
 
-def browser_probe(o, prof, tick, then_google):
+def browser_probe(o, prof, tick, then_google, tc):
     # 让顾客自己的 Chrome（同一个用户资料）先开探路网站：出口在哪、WebRTC 露没露真实 IP；全程不打开 Claude
     if o.fails: o.blocked = '快速体检有红色项，先修好' if '还没做快速体检' not in o.fails else '先做一次快速体检'; o.say(None, '浏览器实测没做', ('先做一次「快速体检」，没有红色项再测' if '还没做快速体检' in o.fails else '快速体检有红色项，先修好再测'), code='BROWSER-NOT-DONE'); return False
     if prof:
@@ -2186,8 +2186,8 @@ def browser_probe(o, prof, tick, then_google):
     PROBE.update(k=secrets.token_hex(8), res=None, go=None, res2=None, host=host, tok=secrets.token_hex(6), eip=None, wrtc=None, dns=None)
     remote = MODE[0] == 'clash' and not then_google   # Clash 模式用公网上的探路网页（v2rayN 模式还用本机的，要它代开 Google）
     purl = f"{SERVER}/probe?k={PROBE['k']}&p={host}&t={PROBE['tok']}" if remote else f"http://127.0.0.1:{PORT[0]}/probe?k={PROBE['k']}"
-    before = chrome_windows()
-    try: subprocess.Popen([CHROME, NO_CLAUDE] + ([f'--profile-directory={prof}'] if prof else []) + ['--new-window', purl])
+    tick(f"浏览器探路中：正在打开测试用的 {BR['name']} 窗口，测完会自己关，别在里面上网……")
+    try: win = tc.open([purl], '探路')
     except Exception as e: o.say(False, '浏览器实测', f"{BR['name']} 打不开：{e!r}"[:200], code='BROWSER-NO-CHROME'); return False
     def wait(key, sec, msg):
         end = time.time() + sec
@@ -2195,7 +2195,7 @@ def browser_probe(o, prof, tick, then_google):
             tick(f'{msg}……'); time.sleep(1)
         return PROBE[key]
     def close():
-        for hw in [x for x in chrome_windows() if x not in before]: ctypes.windll.user32.PostMessageW(ctypes.c_void_p(hw), 0x0010, 0, 0)
+        if win: tc.close(win)
     if remote:
         r, end = None, time.time() + 50
         while time.time() < end and r is None:
@@ -2333,9 +2333,6 @@ def chrome_daily(o):
 SUF = ('google.com', 'googleapis.com', 'gstatic.com', 'youtube.com', 'ytimg.com', 'googlevideo.com', 'claude.ai', 'claude.com', 'anthropic.com', 'claudeusercontent.com')
 BR = {'name': 'Chrome', 'proc': 'chrome.exe'}
 
-def chrome_running():
-    return (BR['proc'] + '"').lower() in run(['tasklist', '/fi', f"imagename eq {BR['proc']}", '/fo', 'csv', '/nh'], 15, 'gbk').lower()
-
 def chrome_windows():
     # 当前所有 Chrome 主窗口（有标题、看得见的）
     u = ctypes.windll.user32; k32 = ctypes.windll.kernel32; out = []; cache = {}
@@ -2383,6 +2380,15 @@ def browser_test(o, prof, pname, ls, tick, qfails=None):
         CHROME, UD = c0, u0; BR.update(name='Chrome', proc='chrome.exe')
 
 def _browser_test(o, prof, pname, ls, tick, qfails=None):
+    tc = TestChrome(prof)
+    try: return _browser_test2(o, prof, pname, ls, tick, qfails, tc)
+    finally:   # 通过、没通过、中途停下、出错都会走到这里
+        tick('正在关掉测试用的 Chrome……')
+        try: left = tc.end()
+        except Exception as e: left = [('测试用的 Chrome 没确认收拾干净', repr(e)[:150])]
+        tc_report(o, left)
+
+def _browser_test2(o, prof, pname, ls, tick, qfails, tc):
     qfails = [f for f in (qfails or []) if f != 'Claude 桌面版语言是中文']
     o.head(f"浏览器实测（{BR['name']}）")
     if not CHROME:
@@ -2396,15 +2402,13 @@ def _browser_test(o, prof, pname, ls, tick, qfails=None):
         if prof: chrome_settings(o, prof, ls)
         MODE[0] = 'v2rayn'; V2[0] = v
         o.fails[:0] = list(qfails or [])
-        if browser_probe(o, prof, tick, True) and prof and BR['name'] == 'Chrome' and not o.fails[len(qfails or []):]: save_snap(prof)
+        if browser_probe(o, prof, tick, True, tc) and prof and BR['name'] == 'Chrome' and not o.fails[len(qfails or []):]: save_snap(prof)
         del o.fails[:len(qfails or [])]
         return
     MODE[0] = 'clash'; VPROXY[0] = None
     o.info(f"用的 {BR['name']} 用户", pname or '默认')
     if prof: chrome_settings(o, prof, ls)
     n0 = len(qfails or []); o.fails[:0] = list(qfails or [])
-    ran0 = chrome_running()
-    before = chrome_windows()   # 探路之前就记下顾客原来的窗口，测完把多出来的（探路窗口没关掉的也算）都关掉
     # 12-12 用户定（A）：6 个测泄露网站和无插件浏览器跟探路网页同时开跑（只开测泄露网站，不碰 Claude），最后不用再等它们
     sb = sites_start(prof) if prof and BR['name'] == 'Chrome' and MODE[0] == 'clash' else None   # H5/H6（后台，不开窗口）
     h8 = {}
@@ -2412,16 +2416,16 @@ def _browser_test(o, prof, pname, ls, tick, qfails=None):
         try: h8['r'] = bare_webrtc(f"{SERVER}/probe?k={secrets.token_hex(8)}&p={PROBE.get('host') or 'www.cloudflare.com'}")
         except Exception as e: h8['e'] = e
     t8 = threading.Thread(target=_h8, daemon=True); t8.start()
-    passed = browser_probe(o, prof, tick, False)
+    passed = browser_probe(o, prof, tick, False, tc)
     del o.fails[:n0]
     if not passed: return
     prov = sites_live(o, sb)   # 12-14 用户定：6 个网站后台哪个先查完就先把那一格填上（界面用，不进报告；最后正式结果照旧）
     o.head('浏览器实测（探路通过后打开 Google，不打开 Claude）')
     URLS = ('https://www.google.com', 'https://accounts.google.com', 'https://www.youtube.com')
-    def opener():   # 第一个网址开一个新窗口，其余的跟进这个窗口；测完只关这个新窗口，不动顾客原来开着的（12-12：间隔 3 → 1 秒，开的同时就开始看连接）
-        for i, u in enumerate(URLS):
-            try: subprocess.Popen([CHROME, NO_CLAUDE] + ([f'--profile-directory={prof}'] if prof else []) + (['--new-window'] if i == 0 else []) + [u]); time.sleep(1)
-            except Exception: pass
+    gw = []
+    def opener():   # 12-16：三个网址一次开在同一个新窗口里（原来隔 1 秒一个，用户中途点了自己的窗口就会开到那边去、也不会关）
+        try: gw.append(tc.open(list(URLS), 'google'))
+        except Exception: pass
     top = threading.Thread(target=opener, daemon=True); top.start()
     NEED = ('www.google.com', 'accounts.google.com', 'www.youtube.com')
     hit = lambda h: any(h == s or h.endswith('.' + s) for s in SUF)
@@ -2442,7 +2446,7 @@ def _browser_test(o, prof, pname, ls, tick, qfails=None):
         except Exception: pass
         tick(f'浏览器实测中：打开了 Google，正在看连接（连接稳定了就结束，最多 90 秒），已看到 {len(seen)} 条相关连接')
         time.sleep(2)
-    top.join(10)
+    top.join(15)
     bad = [v for v in seen.values() if v[2] == 'DIRECT' or not v[3]]
     nt = sum(1 for v in seen.values() if v[1] == 'tcp')
     if not seen: o.say(None, '浏览器实测', '一条相关连接都没看到，可能网页没打开，再测一次', code='BROWSER-NO-CONNECTIONS')
@@ -2451,16 +2455,8 @@ def _browser_test(o, prof, pname, ls, tick, qfails=None):
     o.say(not odir, '浏览器实测期间没有去海外的直连', (f'有 {len(odir)} 条去海外的直连（含第三方网站）：' + '；'.join(f'{h}（{ip}，{rl}）' for h, ip, rl in list(odir.values())[:10]) + '。这些网站会看到你的国内 IP，告诉帮你配置的人') if odir else f'{BROWSER_SECONDS} 秒内 Chrome 去海外的连接都走了代理（国内网站直连不算）', code='BROWSER-OVERSEAS-DIRECT')
     if omine: o.info('你自己写的直连规则或国内名单放行的直连（不算问题）', f'{len(omine)} 条：' + '；'.join(sorted({f'{h}（规则 {rl}）' for h, ip, rl in omine.values()})[:10]) + '。和 Claude 无关；如果是你没加过的规则，告诉帮你配置的人')
     if seen and not bad and not odir and BR['name'] == 'Chrome': save_snap(prof)
-    new = [h for h in chrome_windows() if h not in before]
-    for h in new: ctypes.windll.user32.PostMessageW(ctypes.c_void_p(h), 0x0010, 0, 0)   # WM_CLOSE，和点右上角 × 一样
-    if not new: o.info('测试打开的网页', f"没认出单独的新窗口（可能开在了你原来的 {BR['name']} 里），没有自动关，可以手动关掉这几个标签页")
-    if new:
-        for _ in range(6):   # 浏览器关窗有时要好几秒，最多等 12 秒再下结论
-            time.sleep(2); now = chrome_windows(); left = [h for h in new if h in now]
-            if not left: break
-        kept = sum(1 for h in before if h in now)
-        o.info(f"测试打开的 {BR['name']} 窗口", ('已自动关掉' if not left else f'还有 {len(left)} 个没关掉，可以手动关（不影响结果）') + (f"；原来开着的 {kept} 个 {BR['name']} 窗口没动" if before else ''))
-    if not ran0 and new and left: o.info('这次的 Chrome 是软件帮你打开的', '里面打不开 Claude（软件特意挡住的）。把它全部关掉，再自己打开就正常')
+    if gw and gw[0]: tc.close(gw[0])
+    else: o.info('测试打开的网页', f"没认出测试窗口（可能开在了你原来的 {BR['name']} 里），没有自动关，可以手动关掉这几个标签页")
     tick('浏览器实测做完了，正在收 6 个网站和无插件浏览器的结果……')
     prov.set()
     sites_report(o, sb, h8, t8)
@@ -2532,12 +2528,13 @@ def claude_ext(src, n):
         except OSError: continue
         if re.search('|'.join(map(re.escape, CLAUDE5)), t, re.I): return True
     return False
+HJOB = [None]
 def headless(ud, prof=None, extra=()):
     # 起一个无界面 Chrome（单独的用户目录），返回 (进程, CDP)；用完调 headless_end
     port = free_port()
     args = [CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', f'--remote-debugging-port={port}',
             f'--user-data-dir={ud}', NO_CLAUDE] + ([f'--profile-directory={prof}'] if prof else []) + list(extra) + ['about:blank']
-    p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NOWIN)
+    p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NOWIN); HJOB[0] = HJOB[0] or new_job(); job_add(HJOB[0], p)
     end = time.time() + 20
     while time.time() < end:
         try: return p, CDP(port)
@@ -2568,7 +2565,7 @@ def sweep_tmp(age=3600):
     for n in ns:
         d = os.path.join(t, n)
         try:
-            if n.startswith(('psc_prof_', 'psc_bare_', STANDIN_PRE)) and os.path.isdir(d) and time.time() - os.path.getmtime(d) > age: shutil.rmtree(d, ignore_errors=True)
+            if n.startswith(('psc_prof_', 'psc_bare_', STANDIN_PRE)) and os.path.isdir(d) and time.time() - os.path.getmtime(d) > (min(age, 600) if n.startswith('psc_prof_') else age) and not msg_win(d): shutil.rmtree(d, ignore_errors=True)
         except OSError: pass
 
 def copy_profile(prof):
@@ -2585,6 +2582,142 @@ def copy_profile(prof):
     try: shutil.copy2(os.path.join(UD, 'Local State'), tmp)
     except Exception: pass
     return tmp
+
+# ---------------- 测试用的 Chrome（12-16，v4.8.1） ----------------
+# 用户报：开机先开本软件体检，体检完打不开 Claude，要先退出浏览器。原因：用户的 Chrome 没开时，软件带着 NO_CLAUDE 启动了用户自己的 Chrome，
+# 这个限制对整个 Chrome 生效，测完只关窗口，进程还在，限制就一直在。
+# 根治：用户的 Chrome 没开 → 不启动它，另开一个独立的临时 Chrome（用户设置和插件的副本，不带登录信息），限制只加在它身上，测完整个结束并删掉；
+# 用户的 Chrome 开着 → 照旧在里面开测试窗口（它已经在运行，限制加不上去），测完只关我们开的窗口。
+def msg_win(ud):
+    # Chrome 每个用户目录只有一个主进程，它有一个隐藏窗口，标题就是目录名（Chrome 自己也靠它认「是不是已经开着」）。返回主进程号，没开返回 0
+    u = ctypes.windll.user32; f = u.FindWindowExW; f.restype = ctypes.c_void_p; f.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p]
+    h = f(ctypes.c_void_p(-3), None, 'Chrome_MessageWindow', os.path.normpath(ud)); return win_pid(h) if h else 0
+def win_pid(h):
+    p = ctypes.c_ulong(); ctypes.windll.user32.GetWindowThreadProcessId(ctypes.c_void_p(h), ctypes.byref(p)); return p.value
+def win_alive(h): return bool(ctypes.windll.user32.IsWindow(ctypes.c_void_p(h)))
+def cmd_line(pid): return ps(f'(Get-CimInstance Win32_Process -Filter "ProcessId={int(pid)}").CommandLine', 15) if pid else ''
+def tab_count(h):
+    # 窗口里有几个标签页；读不到返回 0
+    t = ps(f"Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes; $A=[Windows.Automation.AutomationElement]; "
+           f"$c=New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty,[Windows.Automation.ControlType]::TabItem); "
+           f"$A::FromHandle([IntPtr]{int(h)}).FindAll([Windows.Automation.TreeScope]::Descendants,$c).Count", 15)
+    return int(t) if re.fullmatch(r'\d+', t or '') else 0
+def new_job():
+    # 一个「本软件没了就跟着结束」的进程组：软件崩溃、被强行结束时，测试用的 Chrome 不会留下
+    try:
+        k = ctypes.WinDLL('kernel32', use_last_error=True); k.CreateJobObjectW.restype = ctypes.c_void_p
+        j = k.CreateJobObjectW(None, None); return j if j and job_limit(j, 0x2000) else None
+    except Exception: return None
+def job_limit(j, flags):
+    class B(ctypes.Structure): _fields_ = [('a', ctypes.c_int64), ('b', ctypes.c_int64), ('flags', ctypes.c_uint32), ('c', ctypes.c_size_t), ('d', ctypes.c_size_t), ('e', ctypes.c_uint32), ('f', ctypes.c_size_t), ('g', ctypes.c_uint32), ('h', ctypes.c_uint32)]
+    class X(ctypes.Structure): _fields_ = [('b', B), ('io', ctypes.c_uint64 * 6), ('m', ctypes.c_size_t * 4)]
+    x = X(); x.b.flags = flags; return bool(ctypes.windll.kernel32.SetInformationJobObject(ctypes.c_void_p(j), 9, ctypes.byref(x), ctypes.sizeof(x)))
+def job_add(j, p):   # p：Popen 或进程号
+    try:
+        k = ctypes.WinDLL('kernel32', use_last_error=True); k.OpenProcess.restype = ctypes.c_void_p
+        h = k.OpenProcess(0x0101, False, p) if isinstance(p, int) else int(p._handle)   # PROCESS_SET_QUOTA | PROCESS_TERMINATE
+        ok = bool(j and h and k.AssignProcessToJobObject(ctypes.c_void_p(j), ctypes.c_void_p(h)))
+        if isinstance(p, int) and h: k.CloseHandle(ctypes.c_void_p(h))
+        return ok
+    except Exception: return False
+def pid_alive(pid):
+    k = ctypes.WinDLL('kernel32'); k.OpenProcess.restype = ctypes.c_void_p; h = k.OpenProcess(0x1000, False, int(pid or 0))
+    if not h: return False
+    c = ctypes.c_ulong(); k.GetExitCodeProcess(ctypes.c_void_p(h), ctypes.byref(c)); k.CloseHandle(ctypes.c_void_p(h)); return c.value == 259   # STILL_ACTIVE
+TEST_NAME = '体检用的临时窗口：会自己关，别在里面登录'
+NOTICE_HTML = '''<!doctype html><meta charset=utf-8><title>体检用的临时窗口</title><body style="margin:0;background:#fff4e0;font-family:'Microsoft YaHei UI',sans-serif;display:flex;align-items:center;justify-content:center;height:100vh">
+<div style="max-width:620px;padding:32px 40px;background:#fff;border:3px solid #e8850c;border-radius:18px;line-height:1.8;color:#222"><div style="font-size:26px;font-weight:700;color:#c25e00">这是体检用的临时 Chrome</div>
+<div style="font-size:18px;margin-top:10px">「代理自检」正在测浏览器，测完会<b>自己关掉</b>，不用管它。</div><div style="font-size:18px;margin-top:10px"><b>别在这里登录账号。</b>这不是你平时用的 Chrome，你自己的 Chrome 没有退出登录。</div></div>'''
+KEPT = []   # 用户还在用的临时 Chrome：软件等它关掉、删完临时文件再退出（里面可能有用户刚登录的信息）
+class TestChrome:
+    def __init__(s, prof): s.prof, s.ud, s.main, s.job, s.wins, s.kept, s.user0 = prof, None, 0, None, {}, [], None
+    def open(s, urls, mark='', wait=12):
+        # 新开一个窗口（几个网址就是几个标签页），返回窗口；没认出来返回 None
+        before = set(chrome_windows()); own = [f'--profile-directory={s.prof}'] if s.prof else []
+        u0 = msg_win(UD) if s.ud is None else 0
+        if u0:   # 用户的 Chrome 开着
+            s.user0 = s.user0 or u0
+            subprocess.Popen([CHROME, NO_CLAUDE] + own + ['--new-window'] + list(urls)); mine = lambda h: True
+        else:
+            if s.ud is None: s.ud = copy_profile(s.prof or 'Default'); s.job = new_job()
+            own = [f"--profile-directory={s.prof or 'Default'}"]
+            # 12-16 真机：用户以为自己的 Chrome 退出登录了，在临时窗口里登录了谷歌 → 窗口标题写明、换成橙色、不开登录页，几个网页一起开时最前面放一页说明
+            urls = [u.replace('https://accounts.google.com', 'https://accounts.google.com/robots.txt') for u in urls]
+            if len(urls) > 1 and PORT[0]: urls.insert(0, f'http://127.0.0.1:{PORT[0]}/test-window')
+            subprocess.Popen([CHROME, NO_CLAUDE, f'--user-data-dir={s.ud}'] + own + ['--no-first-run', '--no-default-browser-check', '--disable-sync', f'--window-name={TEST_NAME}', '--install-autogenerated-theme=232,133,12', '--new-window'] + urls)
+            # 12-16 真机：Chrome 启动后会换一个进程接着跑，Popen 拿到的进程号不是主进程 → 按我们那个目录问出真正的主进程
+            def mine(h):
+                n = msg_win(s.ud)
+                if n and n != s.main: s.main = n; job_add(s.job, n)
+                return bool(n) and win_pid(h) == n
+        end = time.time() + wait; got = None
+        while time.time() < end and not got:
+            time.sleep(0.3); c = [h for h in chrome_windows() if h not in before and mine(h)]
+            got = next((h for h in c if s.ud or mark in win_title(h).lower()), None)   # 临时 Chrome 里的一定是我们的
+            if not got and len(c) == 1 and time.time() > end - wait / 2: got = c[0]   # 标题没对上：临时 Chrome 里的一定是我们的；用户的 Chrome 里只有一个新窗口才认
+        if got:
+            s.wins[got] = len(urls)
+            if s.ud: threading.Thread(target=s.base, args=(got,), daemon=True).start()
+        return got
+    def base(s, h):   # 用户设了「启动时打开特定网页」的话，临时 Chrome 第一个窗口会多几个标签页，那不是用户刚开的，算进原来的数里
+        time.sleep(3); n = tab_count(h)
+        if h in s.wins: s.wins[h] = max(s.wins[h], n)
+    def close(s, h):
+        # 只关我们开的窗口；用户在里面又开了别的网页就不关
+        n = s.wins.pop(h, None)
+        if n is None or not win_alive(h): return True
+        if tab_count(h) > n: s.kept.append(h); return False
+        ctypes.windll.user32.PostMessageW(ctypes.c_void_p(h), 0x0010, 0, 0); return True   # WM_CLOSE
+    def kill(s, pid):   # 只按认准了的主进程号结束，连它的子进程；不按名字找
+        try: subprocess.run(['taskkill', '/F', '/T', '/PID', str(pid)], capture_output=True, timeout=15, creationflags=NOWIN)
+        except Exception: pass
+        t = time.time() + 10
+        while time.time() < t and pid_alive(pid): time.sleep(0.3)
+    def later(s):
+        try:
+            while msg_win(s.ud): time.sleep(1)
+            rm_tmp(s.ud)
+        finally: KEPT.remove(s)
+    def end(s):
+        # 收尾，返回 [(标题, 说明)]：都收干净了就是空的；没确认到的一定写出来
+        todo = list(s.wins); [s.close(h) for h in todo]; out = []
+        wait = [h for h in todo if h not in s.kept]; t = time.time() + 12
+        while time.time() < t and any(win_alive(h) for h in wait): time.sleep(0.5)
+        left = [h for h in wait if win_alive(h)]
+        if s.ud is None:
+            if s.kept: out.append(('测试窗口里有你自己开的网页，所以没关', '用完自己关掉就行，不影响你用 Claude'))
+            if left: out.append(('测试窗口没关掉', f'还有 {len(left)} 个，可以手动关，不影响你用 Claude'))
+            # 万一用户的 Chrome 正好在我们开窗口的那一刻退出，我们的命令就会变成它的主进程、带着限制：窗口关了它一般会自己退出，等它退
+            cur = msg_win(UD)
+            if s.user0 and cur and cur != s.user0 and NO_CLAUDE in cmd_line(cur):
+                t = time.time() + (0 if s.kept else 15)
+                while time.time() < t and pid_alive(cur): time.sleep(0.5)
+                if pid_alive(cur) and not [h for h in chrome_windows() if win_pid(h) == cur]: s.kill(cur)   # 启动参数是我们的、又一个窗口都没有了，才结束它
+            return out
+        if s.kept:   # 临时 Chrome 里有用户开的网页：留着给用户用完，它和用户自己的 Chrome 是两回事；关掉后后台再删
+            if s.job: job_limit(s.job, 0)
+            KEPT.append(s); threading.Thread(target=s.later, daemon=True).start()
+            return [('测试窗口里有你自己开的网页，所以没关', '那是体检用的临时 Chrome，不是你自己的：里面打不开 Claude，登录也不会保留。用完关掉它，临时文件会马上删掉。你自己的 Chrome 没受影响，Claude 能正常打开')]
+        s.main = msg_win(s.ud) or s.main
+        if s.main and pid_alive(s.main): s.kill(s.main)
+        gone = not msg_win(s.ud) and not (s.main and pid_alive(s.main)); clean = gone and rm_tmp(s.ud)
+        if not gone: out.append(('测试用的临时 Chrome 没确认退出', '它和你自己的 Chrome 是分开的，不影响你打开 Claude；重启电脑后就没了'))
+        elif not clean: out.append(('测试用的临时文件没删干净', '不影响使用，下次打开本软件会再删'))
+        return out
+def user_chrome_blocked():
+    # 用户自己正在用的 Chrome 是不是带着「打不开 Claude」的限制（旧版软件留下的，或上面说的极少见情况）。只看启动参数，不打开 Claude
+    return '~NOTFOUND' in cmd_line(msg_win(UD)) if CHROME and UD else False
+TC_USED = [False]
+def tc_flush(o):
+    # 查 IP 用过测试 Chrome 的话，查完核对一次有没有收拾干净
+    if not TC_USED[0]: return
+    left, TC_USED[0] = TC_LEFT[:], False; TC_LEFT.clear(); tc_report(o, left)
+TC_LEFT = []   # 查 IP 时开的测试 Chrome 没收拾干净的话记在这里，查完写出来
+def tc_report(o, left):
+    for a, b in left: o.info(a, b) if '你自己开的网页' in a else o.say(None, '测试用的 Chrome 没确认收拾干净', f'{a}：{b}', code='BROWSER-TEST-LEFT')
+    try: bad = user_chrome_blocked()
+    except Exception: bad = False
+    if bad: o.say(None, '你正在用的 Chrome 打不开 Claude', '旧版软件体检时留下的限制，不是网络问题。把 Chrome 全部关掉再打开就好：右上角三个点 →「退出」。只要做这一次，新版不会再留下', code='CHROME-CLAUDE-BLOCKED')
 
 def srflx(cs): return sorted(set(m.group(1) for c in cs or [] for m in [re.search(r' (\S+) \d+ typ srflx', str(c))] if m))
 IPV4 = r'(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?![\d.])'
@@ -2830,6 +2963,7 @@ def set_home(o, tick):
     else:
         o.say(False, '没记下住宅 IP', ('这个 IP 没通过完整检查（看上面红色项）' if v == 'FAIL' else '这次没查出结论，等一下再点一次') + '。不合格的 IP 不能用来上 Claude，告诉帮你配置的人', code='HOME-SAVED')
         ip_card(o, r, {'ok': False})
+    tc_flush(o)
 
 def sites_live(o, sb):
     ev = threading.Event()
@@ -3171,22 +3305,22 @@ def real_page(url, ready, timeout=40, mark='ippure'):
         try: prof = open(os.path.join(os.path.dirname(HOME_F), 'prof.txt'), encoding='utf-8').read().strip() or prof
         except Exception: pass
         if prof and not os.path.isdir(os.path.join(UD, prof)): prof = chrome_profiles()[1]
-        best = ''
-        for wait in REAL_WAIT:
-            h, lv = real_once(url, ready, prof, wait, mark)
-            if lv >= 2: return h
-            if lv: best = h
+        best, tc = '', TestChrome(prof); TC_USED[0] = True
+        try:
+            for wait in REAL_WAIT:
+                h, lv = real_once(url, ready, tc, wait, mark)
+                if lv >= 2: return h
+                if lv: best = h
+        finally:
+            try: TC_LEFT.extend(tc.end())
+            except Exception as e: TC_LEFT.append(('测试用的 Chrome 没确认收拾干净', repr(e)[:150]))
         if best: return best
         raise RuntimeError('用你的 Chrome 打开了，但没读到结果（也可能是 IPPure 今天的免费次数用完了，明天再查）')
-def real_once(url, ready, prof, wait, mark):
+def real_once(url, ready, tc, wait, mark):
     # 开一个窗口，等 wait 秒再读一次，读完只关这一个窗口
-    before = set(chrome_windows()); hw = None; f = ''; u = ctypes.windll.user32
-    subprocess.Popen([CHROME, NO_CLAUDE] + ([f'--profile-directory={prof}'] if prof else []) + ['--new-window', url])
+    f = ''; hw = tc.open([url], mark, 20)
+    if not hw: raise RuntimeError('用你的 Chrome 打开了网页，但没认出那个窗口')
     try:
-        end = time.time() + 20
-        while time.time() < end and not hw:
-            time.sleep(0.4); hw = next((h for h in chrome_windows() if h not in before and mark in win_title(h).lower()), None)
-        if not hw: raise RuntimeError('用你的 Chrome 打开了网页，但没认出那个窗口')
         time.sleep(wait)
         fd, f = tempfile.mkstemp(suffix='.ps1', prefix='psc_uia_'); os.write(fd, b'\xef\xbb\xbf' + UIA_PS.encode('utf-8')); os.close(fd)
         out = run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', f, '-h', str(hw), '-sec', '1'], 25).splitlines()
@@ -3195,7 +3329,7 @@ def real_once(url, ready, prof, wait, mark):
         h = '|'.join(str(x).replace('<', '&lt;') for x in names if x)
         return h, ready(h)
     finally:
-        if hw: u.PostMessageW(ctypes.c_void_p(hw), 0x0010, 0, 0)   # WM_CLOSE：只关我们开的这一个
+        tc.close(hw)
         if f:
             try: os.remove(f)
             except Exception: pass
@@ -3482,6 +3616,7 @@ def ip_query(o, text):
         prog()
         with ThreadPoolExecutor(max_workers=min(3, len(ips))) as ex: list(ex.map(one, ips))
     rs = [got[ip] for ip in ips]
+    tc_flush(o)
     IP_LAST['ipq'] = rs
     for ip, r in zip(ips, rs):
         o.say({'PASS': True, 'FAIL': False}.get(r.get('verdict')), f"{ip}：{r.get('head') or '没有结论'}", f"用时 {r.get('seconds', '?')} 秒", code='IPQ-VERDICT')
@@ -4330,6 +4465,7 @@ def serve(api):
                 self.send(200, PROBE_HTML.replace('__K__', PROBE['k']).replace('__P__', PROBE['host']).encode('utf-8'), 'text/html; charset=utf-8')
             elif pth == '/probe_go' and PROBE['k'] and self.path.endswith('k=' + PROBE['k']):
                 self.send(200, json.dumps({'go': PROBE['go']}).encode())
+            elif pth == '/test-window': self.send(200, NOTICE_HTML.encode('utf-8'), 'text/html; charset=utf-8')
             elif pth == '/qr.png' and os.path.exists(os.path.join(HERE, 'qr.png')):
                 self.send(200, open(os.path.join(HERE, 'qr.png'), 'rb').read(), 'image/png')
             else: self.send(404, b'{}')
@@ -4500,4 +4636,4 @@ if __name__ == '__main__':
         if n % 5 == 0: save_run(url, prof)
         idle = not ui_api.busy and not ui_api.busy2 and not getattr(ui_api, 'dbusy', False)
         # 窗口关了（页面发来 bye，之后 2 秒没再来问进度）就退；没收到 bye 的照旧 30 秒没动静再退
-        if idle and (time.time() - LAST_SEEN[0] > 30 or (BYE[0] and BYE[0] >= LAST_SEEN[0] - 0.5 and time.time() - BYE[0] > 2)): TELE.flush(); break
+        if idle and not KEPT and (time.time() - LAST_SEEN[0] > 30 or (BYE[0] and BYE[0] >= LAST_SEEN[0] - 0.5 and time.time() - BYE[0] > 2)): TELE.flush(); break
