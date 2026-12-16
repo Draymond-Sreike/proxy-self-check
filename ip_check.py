@@ -108,6 +108,8 @@ RETRY_WAIT = 3
 RETRY_ONLY_IF_FAST = 30                                     # 第一次超过这么多秒就不重试
 
 
+# 12-16：网页流量走代理，但 WebRTC 的 UDP 不归 --proxy-server 管；没开 TUN 的电脑上，被查的网站可能看到真实 IP → 不许它绕过代理
+NO_RTC = '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'
 _BROWSERS = [r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',
              r'C:\Program Files\Microsoft\Edge\Application\msedge.exe',
              r'C:\Program Files\Google\Chrome\Application\chrome.exe',
@@ -126,7 +128,7 @@ def _render(url, proxy, budget_ms=12000, timeout=45):
         if left < 3:
             break
         prof = tempfile.mkdtemp(prefix='ipcheck_')            # 每次单独的配置目录，几个页面可以同时开
-        args = [exe, '--headless', '--disable-gpu', '--no-first-run', '--disable-extensions',
+        args = [exe, '--headless', '--disable-gpu', '--no-first-run', '--disable-extensions', NO_RTC,
                 '--user-data-dir=' + prof, f'--virtual-time-budget={budget_ms}', '--dump-dom', url]
         if proxy == '':
             args.insert(1, '--no-proxy-server')
@@ -165,6 +167,7 @@ class _Quota(RuntimeError):
     """网站说今天的免费次数用完了（按出口 IP 算）。换什么浏览器都一样，不再试。"""
 
 
+IPPURE_LOG = []                                            # IPPure 每一步用的什么办法、几秒、成没成：[(办法, 秒, 结果)]，软件写进报告
 _QUOTA_AT = {}                                             # 哪个网站、什么时候说用完的：1 小时内不再去问
 # 12-16：用用户自己的 Chrome 正常开一个窗口，读窗口里显示的字。由软件接上（参数 url, ready，返回网页内容）；
 # 单独用本模块时是 None，就如实报「网站拒绝了后台查询」。
@@ -313,7 +316,7 @@ def _browser_page(exe, proxy, deadline):
     prof = tempfile.mkdtemp(prefix='ipcheck_')
     p = ws = None
     try:
-        args = [exe, '--headless', '--disable-gpu', '--no-first-run', '--disable-extensions',
+        args = [exe, '--headless', '--disable-gpu', '--no-first-run', '--disable-extensions', NO_RTC,
                 '--remote-debugging-port=0', '--user-data-dir=' + prof, 'about:blank']
         if proxy == '':
             args.insert(1, '--no-proxy-server')
@@ -775,13 +778,17 @@ def _f_ippure(ip, proxy):
     if time.time() - _QUOTA_AT.get('ippure', 0) < 3600:
         raise _Quota(QUOTA_MSG)
     if 'ippure' not in _REAL_FIRST or not REAL_PAGE:
+        t0 = time.time()
         try:
             html = _render_fast(url, proxy, lv, 'IPPure', _why(lambda h: parse_ippure(h, ip), ip, '结果一直停在「加载中」'),
                                 refused=_ippure_refused)
+            IPPURE_LOG.append(('后台浏览器', round(time.time() - t0, 1), '读到了'))
         except _Quota:
+            IPPURE_LOG.append(('后台浏览器', round(time.time() - t0, 1), '今天次数用完'))
             raise
         except RuntimeError as e:
             err = e
+            IPPURE_LOG.append(('后台浏览器', round(time.time() - t0, 1), '网站拒绝' if isinstance(e, _Refused) else '没读到'))
             if isinstance(e, _Refused):
                 _REAL_FIRST.add('ippure')
     if html is None:
