@@ -983,11 +983,12 @@ function fitCard(){   // 12-14 用户：根治「超出下方」。窗口大小�
     c.style.zoom='';const over=d.scrollHeight-d.clientHeight;if(over<=0)return;
     const h=c.getBoundingClientRect().height;c.style.zoom=String(Math.max(.8,(h-over-2)/h))}catch(e){}}
 addEventListener('resize',()=>fitCard());
+const lastRe=(k,x)=>k==='quick'||k==='browser'?['quick','browser'].map(i=>(sec(i)||{}).last||'').sort().pop():x.last;   // 结果页把网络和 Chrome 两段合在一起显示，重查时间也取两段里最新的
 function renderDetail(){
   const k=view,busy=S&&(k.startsWith('ip')?S.busy2:S.busy),title=k==='off'?'关闭断网开关':NAME[k];
   let x=sec(k);
   const [c,t]=k==='off'?(x&&!x.done?['run','进行中…']:['',x?'做完了':'']):(k==='quick'||k==='browser')&&S&&S.dbusy?['run','检查中…']:stOf(k);
-  let h=`<div class="dh"><button class="back" id="bk">‹ 返回</button><span class="tt">${esc(title)}${INTRO[k]?`<i class="q" data-tip="${esc(INTRO[k])}">?</i>`:''}</span>${x?`<span class="tm">${x.time}${x.last?`（最近重查 ${esc(x.last)}）`:''}</span>`:''}<span class="st ${c}" style="margin:0 0 0 6px"><i></i><span>${t}</span></span><span class="sp"></span>`+
+  let h=`<div class="dh"><button class="back" id="bk">‹ 返回</button><span class="tt">${esc(title)}${INTRO[k]?`<i class="q" data-tip="${esc(INTRO[k])}">?</i>`:''}</span>${x?`<span class="tm">${x.time}${lastRe(k,x)?`（最近重查 ${esc(lastRe(k,x))}）`:''}</span>`:''}<span class="st ${c}" style="margin:0 0 0 6px"><i></i><span>${t}</span></span><span class="sp"></span>`+
     (k==='ban'&&x&&x.done?`<button class="back" id="bansend" style="margin-right:6px">发给我们看</button>`:'')+(k!=='off'?`<button class="redo" id="redo" ${busy?'disabled':''}>${k==='setip'?(S&&S.home?'重新设定':'开始设定'):x?'再查一次':'开始检查'}</button>`:'')+`</div>`;
   const pgOn=!!progBlock(k)&&!/^(等你点「是」|👉)/.test((k.startsWith('ip')?S.status2:S.status)||'');   // 有分步进度条时不再重复写一行字
   if(busy&&busy===k&&!pgOn&&!(/^(setip|ipme|ipq)$/.test(k)&&x&&!x.done)&&!((k==='quick'||k==='browser')&&!/^(等你点「是」|👉)/.test(S.status||''))){const st=k.startsWith('ip')?S.status2:S.status,w=(st||'').startsWith('等你点「是」')||(st||'').startsWith('👉');h+=`<div class="dstat${w?' w':''}">${((st||'').startsWith('等你点「是」')?'🛡 ':'')+esc((st||'').startsWith('等你点「是」')?'等你在 Windows 弹窗里点「是」：'+st.replace(/^等你点「是」：/,''):(st||'').replace(/^👉 /,''))}</div>`}

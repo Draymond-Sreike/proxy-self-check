@@ -4,7 +4,7 @@
 import base64, shutil, hashlib, os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v4.9.2'
+VERSION = 'v4.9.3'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 DNS_SITES_MAX = 60         # DNS 泄露测试网站最多等的秒数（从开跑算起）
 SLOW_MS = 1500             # Claude（经出口）测速超过这个毫秒数算慢（12-12：平时 270–490ms，取约 3 倍）
@@ -2518,7 +2518,7 @@ def _browser_test2(o, prof, pname, ls, tick, qfails, tc):
 
 # ---------------- 无界面 Chrome 遥控（CDP，只用标准库）：H5/H6 在顾客 Chrome 用户资料的副本里打开测泄露网站，H8 无插件裸测 ----------------
 class CDP:
-    def __init__(self, port, timeout=40, ws=None):
+    def __init__(self, port, timeout=90, ws=None):   # 12-16：40 → 90，慢电脑上网页一忙就答得慢
         self.port = port
         if not ws:
             t = json.loads(OPENER.open(f'http://127.0.0.1:{port}/json', timeout=5).read())
@@ -2583,14 +2583,14 @@ def claude_ext(src, n):
         except OSError: continue
         if re.search('|'.join(map(re.escape, CLAUDE5)), t, re.I): return True
     return False
-HJOB = [None]
+HJOB, HEAD_WAIT = [None], 60   # 12-16：等后台 Chrome 起来最多 60 秒（原来 20 秒，慢电脑同时开好几个时不够；起来了就不再等）
 def headless(ud, prof=None, extra=()):
     # 起一个无界面 Chrome（单独的用户目录），返回 (进程, CDP)；用完调 headless_end
     port = free_port()
     args = [CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', f'--remote-debugging-port={port}',
             f'--user-data-dir={ud}', NO_CLAUDE] + ([f'--profile-directory={prof}'] if prof else []) + list(extra) + ['about:blank']
     p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NOWIN); HJOB[0] = HJOB[0] or new_job(); job_add(HJOB[0], p)
-    end = time.time() + 20
+    end = time.time() + HEAD_WAIT
     while time.time() < end:
         try: return p, CDP(port)
         except Exception: time.sleep(0.5)
@@ -2878,7 +2878,7 @@ def site_one(c, key, url, btn, out):
     except Exception as e: out[key] = e
 
 def new_tab(port):
-    t = json.loads(OPENER.open(urllib.request.Request(f'http://127.0.0.1:{port}/json/new?about:blank', method='PUT'), timeout=5).read())
+    t = json.loads(OPENER.open(urllib.request.Request(f'http://127.0.0.1:{port}/json/new?about:blank', method='PUT'), timeout=30).read())
     return CDP(port, ws=t['webSocketDebuggerUrl'])
 
 def site_run(ud, prof, items, out):
@@ -2891,7 +2891,7 @@ def site_run(ud, prof, items, out):
             cj = c if j == 0 else new_tab(c.port)
             if j: cs.append(cj)
             t = threading.Thread(target=site_one, args=(cj, key, url, btn, out), daemon=True); t.start(); ts.append(t)
-        for t in ts: t.join(150)
+        for t in ts: t.join(200)
     except Exception as e:
         for key, *_ in items: out.setdefault(key, e)
     finally:
@@ -3130,7 +3130,7 @@ def sites_report(o, sb, h8, t8):
     wres, dres = {}, {}
     if sb:
         ts, res = sb
-        end = time.time() + 120
+        end = time.time() + 200
         for t in ts: t.join(max(1, end - time.time()))
         for key, url, _ in WRTC_SITES: wres[key] = site_w(o, key, url, res, okset)
         for key, url, _ in DNS_SITES: dres[key] = site_d(o, key, url, res)
@@ -3896,8 +3896,8 @@ def est_secs(key, default):
     # 12-14：进度条预估按本机最近 5 次实际用时（中位数）；没有记录用默认值
     try:
         T = [x for x in json.load(open(TIMING_F, encoding='utf-8')) if x.get('key') == key and x.get('secs')]
-        xs = sorted([float(x['secs']) for x in ([x for x in T if x.get('r') == 'pass'] or [x for x in T if x.get('r') == 'fail'])][-5:])   # 12-15：一直有红色的电脑没有「通过」记录，就用有红但查完的那几次   # 12-14：先取最近 5 次再排序（原来排序后取了最长的 5 次）
-        if xs: return max(20, min(900, xs[len(xs) // 2]))   # 12-16：上限 240 → 900，慢电脑 Chrome 那段真要 350 秒
+        xs = [float(x['secs']) for x in ([x for x in T if x.get('r') == 'pass'] or [x for x in T if x.get('r') == 'fail'])][-5:]; new = xs[-1] if xs else 0; xs.sort()   # 12-15：一直有红色的电脑没有「通过」记录，就用有红但查完的那几次   # 12-14：先取最近 5 次再排序（原来排序后取了最长的 5 次）
+        if xs: return max(20, min(900, max(new, xs[len(xs) // 2])))   # 12-16：最近一次比平时慢就按最近一次说（宁可说长一点）   # 12-16：上限 240 → 900，慢电脑 Chrome 那段真要 350 秒
     except Exception: pass
     return default
 def day_len():
@@ -4123,7 +4123,7 @@ def deep_unit(a): return next(('p:' + c for c in codes(a) if c in DEEP_U), '')
 def unit_run(o, u, api):
     """重查一组，结果写进 o。仍然不碰 Claude：要探路的照样先过规则模拟和探路"""
     if u.startswith('p:'): deep_one(o, DEEP_U[u[2:]]); return
-    if u.startswith('q:'): k = u[2:]; dns_sites(o, dns_sites_start(k), k, 60); return
+    if u.startswith('q:'): k = u[2:]; dns_sites(o, dns_sites_start(k), k, 95); return   # 后台取网页最多 90 秒，等它做完
     prof = CUR_PROF[0]
     if u[:2] in ('w:', 'd:'):
         kind, k = u[0], u[2:]; res = {}
@@ -4644,7 +4644,7 @@ class Api:
             while True:
                 with self.lock:
                     if not self.rq: self.busy = None; self.status = '单独重查做完了。'; self.ver += 1; break
-                    batch = [u for u in self.rq if ':' in u and u[0] != 'p'][:6] or self.rq[:1]   # 网站类的一起查，别的一组一组来
+                    batch = [u for u in self.rq if ':' in u and u[0] != 'p'][:3] or self.rq[:1]   # 网站类的一起查，一次最多 3 个（12-16：慢电脑一次开 6 个会互相拖到超时）；别的一组一组来
                 ts = [threading.Thread(target=self.recheck_one, args=(u,), daemon=True) for u in batch]
                 [t.start() for t in ts]
                 while any(t.is_alive() for t in ts):
@@ -4893,7 +4893,7 @@ class Api:
         rf = [UNITS[u][2] for k in V for u in (self.res[k].get('rf') or {})]
         if rf: return {'kind': 'idle', 'text': f'有 {len(rf)} 项重查没做成：{"、".join(rf[:3])}', 'sub': '现在显示的是上次的旧结果，先不算通过。点开那一项，再点一次「重查」' + ('；弹出 Windows 的确认框时要点「是」。' if any(u.startswith('p:') for k in V for u in (self.res[k].get('rf') or {})) else '。')}
         miss = [m for k in V for m in (self.res[k].get('missing') or [])]
-        if miss: return {'kind': 'idle', 'text': f'有 {len(miss)} 项没查到，结果不完整，先不算通过', 'sub': '网络可能不稳（刚开机、刚连上网时常见）。点开那一格，按「重查」只查它就行。没查到的：' + '、'.join(miss[:6])}
+        if miss: return {'kind': 'idle', 'text': f'有 {len(miss)} 项没查到，结果不完整，先不算通过', 'sub': '网络可能不稳（刚开机、刚连上网时常见）。点开那一格，按「重查」只查它就行。没查到的：' + '、'.join(miss)}
         notes = sum(1 for k in V for kind, _, _ in self.res[k]['lines'] if kind == 'note')
         ns = f'当前检查通过，另有 {notes} 项建议，请看详情。' if notes else ''
         # 12-14 用户定：大卡片要简约——「装了新软件要重新体检」放到「每天检查」的问号里，
