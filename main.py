@@ -4,7 +4,7 @@
 import base64, shutil, hashlib, os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v4.9.4'
+VERSION = 'v4.9.5'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 DNS_SITES_MAX = 60         # DNS 泄露测试网站最多等的秒数（从开跑算起）
 SLOW_MS = 1500             # Claude（经出口）测速超过这个毫秒数算慢（12-12：平时 270–490ms，取约 3 倍）
@@ -2506,7 +2506,7 @@ def _browser_test2(o, prof, pname, ls, tick, qfails, tc):
     URLS = ('https://www.google.com', 'https://accounts.google.com', 'https://www.youtube.com')
     gw = []
     def opener():   # 12-16：三个网址一次开在同一个新窗口里（原来隔 1 秒一个，用户中途点了自己的窗口就会开到那边去、也不会关）
-        try: gw.append(tc.open(list(URLS), 'google'))
+        try: gw.append(tc.open(list(URLS), 'google', 40))   # 12-17：12 → 40 秒，慢电脑上没认出窗口就不会关，一直占着电脑
         except Exception: pass
     top = threading.Thread(target=opener, daemon=True); top.start()
     NEED = ('www.google.com', 'accounts.google.com', 'www.youtube.com')

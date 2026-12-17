@@ -184,7 +184,7 @@ button{font:inherit}
 .tl .hl{outline:2px solid #1d2433;outline-offset:1px}.tl .sv span.hl{outline-offset:0;background:#e9edf3;color:var(--ink);font-weight:600}.tl .bar .lk.hl{outline:none;text-decoration:underline}
 .tl .pill{white-space:nowrap;flex:none}.bar.none .v,.bar.pend .v{font-size:11px}
 .lgd{margin-left:auto;display:flex;flex-wrap:wrap;gap:4px 10px;font-weight:400;font-size:11.5px;color:var(--sub)}.lgd>span{display:flex;align-items:center;gap:4px;white-space:nowrap}
-.lgd .sc{width:14px;height:12px!important;padding:0!important;border-radius:3px;cursor:default;display:inline-block;animation:none}.lgd .sc.p{animation:breathe 1.4s ease-in-out infinite}
+.lgd .sc{width:14px;height:12px!important;padding:0!important;border-radius:3px;cursor:default;display:inline-block;animation:none}.lgd .sc.p{background:#e6eaf0}
 .tl .pill.o{background:#fff;color:#9aa3b5;border:1px solid #d5dae3}
 .bar.pend .tr{background:#fff;border:1px dashed #c9cfda;box-sizing:border-box}.bar.none .tr{background:#fff;border:1px solid #eceff4}.bar.pend .v,.bar.none .v{color:#b5bccb;font-weight:400}.tl{transition:background .4s}
 .tl.ok{--tc:var(--ok)}.tl.note{--tc:var(--note)}.tl.bad{--tc:var(--bad)}.tl.info{--tc:#b5bccb}
@@ -1129,6 +1129,22 @@ $('profRow').onclick=async()=>{const ps=profList();if(ps.length<2)return;if(S&&(
 $('go').onclick=()=>start('daily');$('homeRow').onclick=()=>{if(sec('setip')||(S&&S.busy==='setip')||(S&&S.home))open('setip');else start('setip').then(()=>setTimeout(()=>{if(S&&(S.busy==='setip'||sec('setip')))open('setip')},900))};$('qall').onclick=()=>open('quick');
 
 addEventListener('pagehide',()=>{try{navigator.sendBeacon('/bye?t='+TOKEN,'')}catch(e){}});   // 12-14：窗口关掉就告诉后台退出
+// 12-17：动画限速。体检页上同时有一百多个动画，每秒画 60 次，慢电脑上光界面就占整台电脑的两成，把体检也拖慢了（慢电脑实测）。
+// 样子不变，只是少画几次：流光、转圈、进度条每秒约 15 次，方块的呼吸灯每秒约 5 次；按统一时钟走，页面重画后接着上一拍
+const ANI0=new WeakMap();let ANIN=0;
+function aniTick(){
+  let any=false;ANIN++;const now=Date.now(),todo=[];   // 先全部读完再改：边读边改会逼浏览器一遍遍重算样式
+  if(!document.hidden)for(const a of document.getAnimations()){
+    const t=a.effect&&a.effect.getTiming();if(!t)continue;
+    if(t.iterations===Infinity){any=true;const first=!ANI0.has(a);
+      if(first)ANI0.set(a,{slow:/^breathe/.test(a.animationName||'')});
+      if(first||!ANI0.get(a).slow||ANIN%3===0)todo.push([a,first,t.delay+now%(t.duration*2)])}
+    else if(t.duration>500&&a.transitionProperty==='width'){any=true;   // 进度条往前滑
+      const first=!ANI0.has(a);if(first)ANI0.set(a,now-(a.currentTime||0));
+      const c=now-ANI0.get(a);todo.push([a,first,c>=t.delay+t.duration?null:c])}}
+  for(const [a,first,c] of todo){if(first)a.pause();if(c===null)a.finish();else a.currentTime=c}
+  setTimeout(aniTick,any?66:300)}
+aniTick();
 async function loop(){try{const s=await api.poll(ver);if(s){ver=s.ver;S=s;render()}}catch(e){}setTimeout(loop,400)}
 window.addEventListener('load',async()=>{
   fillIcons();info=await api.info();$('ver').textContent=info.version;renderProf();
