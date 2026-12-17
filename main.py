@@ -4,7 +4,7 @@
 import base64, shutil, hashlib, os, re, sys, json, time, glob, socket, ctypes, tempfile, threading, subprocess, queue, urllib.request, urllib.parse, winreg
 import http.server, secrets
 
-VERSION = 'v4.9.3'
+VERSION = 'v4.9.4'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 DNS_SITES_MAX = 60         # DNS 泄露测试网站最多等的秒数（从开跑算起）
 SLOW_MS = 1500             # Claude（经出口）测速超过这个毫秒数算慢（12-12：平时 270–490ms，取约 3 倍）
@@ -419,18 +419,23 @@ def quick_check(o):
     MODE[0] = 'clash'; VPROXY[0] = None
     # 12-12 提速：几项只读的本机检查（PowerShell）在这里就同时开跑，轮到它们时按原顺序写结果；都不联网碰 Claude
     pre = {'op': bg(other_proxies, cfg), 'guard': bg(guard_now), 'auto': bg(autostart_check), 'v6': bg(v6_check), 'api64': fut(curl_direct, 'https://api64.ipify.org'),
-           'lock': bg(lock_history)}   # 12-14：「锁有没有断过」要 5～10 秒，单独在后台跑，最后才收结果，不挡住后面
+           'lock': bg(lock_history), 'dns': fut(pc_dns), 'desk': bg(claude_desktop, True)}   # 12-14：「锁有没有断过」要 5～10 秒，单独在后台跑，最后才收结果，不挡住后面
     home = home_load()
     if home: o.info('记下的住宅 IP', f"{home['ip']}（{home.get('date', '')} 记下，节点「{home.get('node') or '?'}」）")
     else: o.info('还没设定住宅 IP', '最后「G 出口 IP」那一项会是红色：先做最上面的「设定住宅 IP」（只用做一次）。其余项照常查')
-    if not a_checks(o, cfg, pre['op']):   # A 段有红就停（12-12 定）：TUN 没开时也不往下查 UDP
+    def ready():   # 12-16 提速：DNS 测漏网站、出口 IP、Google、时区在这里同时开跑，轮到它们时按原来的顺序写结果
+        pre['sites'] = dns_sites_start(); pre['net'] = bg(net_part, False)
+        if home: TZ_PRE[home['ip']] = fut(ip_tz, home['ip'])
+    TZ_PRE.clear()
+    if not a_checks(o, cfg, pre['op'], pre['dns'], ready):   # A 段有红就停（12-12 定）：TUN 没开时也不往下查 UDP
         o.stopped = 'A 段先决条件有红色'
         o.head('停下了')
         lock_late(o, pre['lock'])
         o.say(None, '后面的检查都没做', 'A 段（TUN、自动设置路由、严格路由、系统服务、系统代理、运行模式、别的代理）有红色。先照红色项后面的说明改好，再点「重新体检」', code='SYS-STOPPED')
         return cfg
     mode = str(cfg.get('mode', '')).lower()
-    dnsbg = DNS_BG[0] = dns_sites_start()   # 三个 DNS 泄露测试网站比较慢，先在后台跑，F 段之前收结果
+    if 'sites' not in pre: ready()
+    dnsbg = DNS_BG[0] = pre['sites']   # 三个 DNS 泄露测试网站比较慢，先在后台跑，F 段之前收结果
     seg = {'job': None}
     def seg_go(EXIT):   # 12-12：分段测速只是诊断，平时不做；一出现红色项就在后台开跑，最后按原位置写结果
         if o.fails and not seg['job']: seg['job'] = bg(segments, EXIT, '有红色项：' + '、'.join(o.fails[:3]))
@@ -445,8 +450,8 @@ def quick_check(o):
     location_check(o)
     dns_sites(o, dnsbg)         # E4：放在实际连接之前
     seg_go(EXIT)
-    claude_code(o, True); claude_desktop(o, True); desk_lang(o)   # F4：不主动打开桌面版
-    net_part(o, False)
+    claude_code(o, True); replay(o, pre['desk'], 'Claude 桌面版'); desk_lang(o)   # F4：不主动打开桌面版
+    replay(o, pre['net'], '出口 IP 和 Google'); o.g_ok = getattr(pre['net'][1], 'g_ok', False)
     seg_go(EXIT)
     pip = claude_last(o, EXIT, home)  # F2 探路（不在支持地区就停）→ 同路线代测（不连 Claude）
     if not o.stopped: g_checks(o, pip, home)   # G1、G2
@@ -496,7 +501,8 @@ def sysproxy_on():
         return bool(en) or bool(pac), f'开关={en or 0} 地址={srv or "无"} PAC={pac or "无"}'
     except OSError: return False, '没设'
 
-def a_checks(o, cfg, pre_op=None):
+def pc_dns(): return ps("(Get-DnsClientServerAddress -EA SilentlyContinue | % ServerAddresses) -join ','", 20)
+def a_checks(o, cfg, pre_op=None, pre_dns=None, ready=None):
     # A 段：先决条件，有一项红就停（12-12 定）
     o.head('A 先决条件（有一项不过就停）')
     n0 = len(o.fails)
@@ -515,9 +521,10 @@ def a_checks(o, cfg, pre_op=None):
     o.say(not sp, '系统代理关着', spd + ('' if not sp else '。开着 TUN 时不要再开系统代理：Clash Verge → 设置 → 关掉「系统代理」；是别的软件开的就退出那个软件'), code='CLASH-SYSPROXY')
     mode = str(cfg.get('mode', '')).lower()
     o.say(mode == 'rule', '运行模式是「规则」', cfg.get('mode') if mode == 'rule' else f"现在是「{cfg.get('mode')}」。Clash Verge 首页 → 切回「规则」", code='CLASH-MODE')
+    if ready and len(o.fails) == n0: ready()   # 12-16 提速：TUN 这几项都过了，要联网的几项先在后台开跑，不等「别的代理」查完
     if pre_op: replay(o, pre_op, '别的代理 / VPN')
     else: other_proxies(o, cfg)
-    dns = ps("(Get-DnsClientServerAddress -EA SilentlyContinue | % ServerAddresses) -join ','", 20)
+    dns = (pre_dns(30) if pre_dns else pc_dns()) or ''
     ts = '100.100.100.100' in dns
     o.say(not ts, 'Tailscale 没有接管 DNS', 'DNS 服务器里有 100.100.100.100：Tailscale 接管了 DNS，域名会绕过 Clash。在 Tailscale 里关掉「Use Tailscale DNS」，或退出 Tailscale' if ts else '没有', code='NET-TAILSCALE-DNS')
     return len(o.fails) == n0
@@ -758,25 +765,24 @@ def overseas(ip, host=''):
     return True
 
 def geo_rows(servers):
-    # 12-12 提速：最多 20 个 DNS 服务器的归属地同时查（原来一个个查），顺序和结果不变
-    got = {}
-    def one(ip):
-        try: got[ip] = json.loads(curl(f'https://ip.net.coffee/api/geoip/{ip}'))
-        except Exception: got[ip] = {}
-    ts = [threading.Thread(target=one, args=(ip,), daemon=True) for ip in servers[:20]]
-    for t in ts: t.start()
-    end = time.time() + 20
-    for t in ts: t.join(max(0.1, end - time.time()))
-    # 12-14：net.coffee 一起查容易被限流（报告里出现过 13 个全是「?」）：没查到的用 ip-api 批量接口补一次（走代理，不碰 Claude）
-    miss = [ip for ip in servers[:20] if not (got.get(ip) or {}).get('country_code')]
-    if miss:
+    # DNS 服务器的归属地。12-17 提速：先用 ip-api 批量接口一次查完（走代理，不碰 Claude），没查到的再去 net.coffee 同时查
+    # （原来反过来：net.coffee 一个个查要 7 秒，还容易被限流；20 个样本对比，在不在中国两边判断一样）
+    got, S = {}, servers[:20]
+    if S:
         try:
-            out = run(['curl.exe', '-s'] + netargs() + ['--max-time', '12', '-H', 'Content-Type: application/json', '--data', json.dumps(miss),
+            out = run(['curl.exe', '-s'] + netargs() + ['--max-time', '12', '-H', 'Content-Type: application/json', '--data', json.dumps(S),
                        'http://ip-api.com/batch?fields=query,countryCode,country,city,isp'], 20)
             for x in json.loads(out or '[]'):
                 if isinstance(x, dict) and x.get('countryCode'):
                     got[x.get('query')] = {'country_code': x['countryCode'], 'country': x.get('country'), 'city': x.get('city'), 'isp': x.get('isp')}
         except Exception: pass
+    def one(ip):
+        try: got[ip] = json.loads(curl(f'https://ip.net.coffee/api/geoip/{ip}'))
+        except Exception: got[ip] = {}
+    ts = [threading.Thread(target=one, args=(ip,), daemon=True) for ip in S if ip not in got]
+    for x in ts: x.start()
+    end = time.time() + 20
+    for x in ts: x.join(max(0.1, end - time.time()))
     rows = []
     for ip in servers[:20]:
         g = got.get(ip) or {}
@@ -916,15 +922,13 @@ def geo_entry(path, code):
 def geo_files(name):
     ds = [VERGE] if MODE[0] == 'clash' else [V2[0]['dir'], os.path.join(V2[0]['dir'], 'bin')] if V2[0] else []
     return next((os.path.join(d, name) for d in ds if os.path.exists(os.path.join(d, name))), None)
-def geosite_has(code, host):
-    attr = None
-    if '@' in code: code, attr = code.split('@', 1)
-    f = geo_files('geosite.dat')
-    if not f: return None
+GEOLST = {}   # 12-16 提速：每个分类只拆一次（原来每问一个网站就把整份名单重拆一遍，慢电脑上要 8 秒），逐条比对的顺序和结果不变
+def geosite_list(f, code):
     b, e = geo_entry(f, code)
-    if b is None: return None
-    if e is False: return False
-    h = host.lower()
+    if not b or not e: return b, e
+    k = (f, code.upper(), id(b))
+    if k in GEOLST: return b, GEOLST[k]
+    out = []
     for f1, v in _fields(b, e[0], e[1]):
         if f1 != 2: continue
         typ, val, attrs = 0, '', set()
@@ -934,6 +938,19 @@ def geosite_has(code, host):
             elif f2 == 3:
                 for f3, v3 in _fields(b, v2[0], v2[1]):
                     if f3 == 1: attrs.add(b[v3[0]:v3[1]].decode('utf-8', 'replace'))
+        out.append((typ, val, attrs))
+    GEOLST[k] = out
+    return b, out
+def geosite_has(code, host):
+    attr = None
+    if '@' in code: code, attr = code.split('@', 1)
+    f = geo_files('geosite.dat')
+    if not f: return None
+    b, e = geosite_list(f, code)
+    if b is None: return None
+    if e is False: return False
+    h = host.lower()
+    for typ, val, attrs in e:
         if attr and attr not in attrs: continue
         if (typ == 0 and val in h) or (typ == 2 and (h == val or h.endswith('.' + val))) or (typ == 3 and h == val): return True
         if typ == 1:
@@ -1502,11 +1519,16 @@ def standin_check(o, host, home=None):
             shutil.rmtree(d, ignore_errors=True)
             if os.path.exists(d): time.sleep(0.3)
 
+TZ_PRE = {}   # 12-16 提速：出口多半就是记下的住宅 IP，它的时区提前查好；出口不是它就现查
+def ip_tz(ip): return curl(f'http://ip-api.com/json/{ip}?fields=status,timezone,offset,countryCode')
 def tz_check(o, ip):
     # G2：电脑时区和出口 IP 所在地一致（12-12：不一致标红）。「中国标准时间」一律红；差 1～2 小时不算错（用户：大概在美国就好）
     name = '电脑时区和出口 IP 一致'
     try:
-        d = json.loads(curl(f'http://ip-api.com/json/{ip}?fields=status,timezone,offset,countryCode'))
+        g = TZ_PRE.pop(ip, None); d = None
+        try: d = json.loads(g(20)) if g else None
+        except Exception: d = None
+        if not d or d.get('status') != 'success': d = json.loads(ip_tz(ip))   # 提前查的没查到，就照原来那样现查
         ipoff, iptz = d.get('offset'), d.get('timezone') or ''
         if d.get('status') != 'success' or ipoff is None: raise ValueError
     except Exception:
@@ -2225,15 +2247,15 @@ const Q={};try{await fetch('https://www.google.com/generate_204',{mode:'no-cors'
 await fetch('/probe_result2?k='+K,{method:'POST',body:JSON.stringify(Q)});S.textContent='测完了。'})();
 </script>"""
 
-def browser_probe(o, prof, tick, then_google, tc):
+def browser_probe(o, prof, tick, then_google, tc, go=lambda: None):
     # 让顾客自己的 Chrome（同一个用户资料）先开探路网站：出口在哪、WebRTC 露没露真实 IP；全程不打开 Claude
     if o.fails: o.blocked = '快速体检有红色项，先修好' if '还没做快速体检' not in o.fails else '先做一次快速体检'; o.say(None, '浏览器实测没做', ('先做一次「快速体检」，没有红色项再测' if '还没做快速体检' in o.fails else '快速体检有红色项，先修好再测'), code='BROWSER-NOT-DONE'); return False
     if prof:
         ex = proxy_exts(os.path.join(UD, prof))
         if ex: o.blocked = f"{BR['name']} 有能改代理的插件"; o.say(None, f"{BR['name']} 有能改代理的插件，没法确认 Claude 和探路网站走同一条路", '、'.join(ex[:5]) + '。先停用这些插件再测', code='BROWSER-PLUGIN-ROUTE'); return False
+    realf = fut(curl_direct, 'https://api.ipify.org')   # 12-17 提速：和模拟规则同时查，用到时再收
     host = gate_static(o, BR['proc'], '浏览器')
     if not host: o.blocked = '探路没通过'; return False
-    real = curl_direct('https://api.ipify.org').strip()
     PROBE.update(k=secrets.token_hex(8), res=None, go=None, res2=None, host=host, tok=secrets.token_hex(6), eip=None, wrtc=None, dns=None)
     remote = MODE[0] == 'clash' and not then_google   # Clash 模式用公网上的探路网页（v2rayN 模式还用本机的，要它代开 Google）
     purl = f"{SERVER}/probe?k={PROBE['k']}&p={host}&t={PROBE['tok']}" if remote else f"http://127.0.0.1:{PORT[0]}/probe?k={PROBE['k']}"
@@ -2258,8 +2280,10 @@ def browser_probe(o, prof, tick, then_google, tc):
         rep(o, '探路网页', f"打开窗口用了 {t1 - t00:.1f} 秒（{'认到了窗口' if win else '没认到窗口'}），{'又过 ' + str(round(time.time() - t1, 1)) + ' 秒收到结果' if r else '等了 ' + str(PROBE_MAX) + ' 秒没收到结果'}")
     else: r = wait('res', 40, f"浏览器探路中：{BR['name']} 正在打开探路网站")
     if r is None: PROBE['go'] = False; close(); o.blocked = '探路网页没打开'; o.say(None, '浏览器探路', f"{PROBE_MAX if remote else 40} 秒内没收到网页的结果（电脑太慢，或者 {BR['name']} 没打开新窗口）。关掉别的占电脑的程序，再点「重查」", code='BROWSER-PROBE-FAILED'); return False
+    go()   # 12-17 提速：弹出来的窗口测完了，后台那几个 Chrome 才开始（原来一起抢，慢电脑上光开窗口就要 28～150 秒）
     eip = judge_trace(o, r.get('trace'), BR['name'] + ' ')
     ok = bool(eip)
+    real = (realf() or '').strip()
     if eip:
         try: pxip = json.loads(curl('https://ipinfo.io/json') or '{}').get('ip')
         except Exception: pxip = None
@@ -2463,15 +2487,18 @@ def _browser_test2(o, prof, pname, ls, tick, qfails, tc):
     o.info(f"用的 {BR['name']} 用户", pname or '默认')
     if prof: chrome_settings(o, prof, ls)
     n0 = len(qfails or []); o.fails[:0] = list(qfails or [])
-    # 12-12 用户定（A）：6 个测泄露网站和无插件浏览器跟探路网页同时开跑（只开测泄露网站，不碰 Claude），最后不用再等它们
-    sb = sites_start(prof) if not PROBE_ONLY[0] and prof and BR['name'] == 'Chrome' and MODE[0] == 'clash' else None   # H5/H6（后台，不开窗口）
-    h8 = {}
+    # 6 个测泄露网站和无插件浏览器在后台跑（只开测泄露网站，不碰 Claude）。12-17：改成探路网页一有结果就开跑，和后面看 Google 的时间重叠，不再和弹出来的窗口抢电脑
+    sb, h8 = None, {}
     def _h8():
         try: h8['r'] = bare_webrtc(bare_url())
         except Exception as e: h8['e'] = e
     t8 = threading.Thread(target=_h8, daemon=True)
-    if not PROBE_ONLY[0]: t8.start()
-    passed = browser_probe(o, prof, tick, False, tc)
+    def go():
+        nonlocal sb
+        if PROBE_ONLY[0]: return
+        if prof and BR['name'] == 'Chrome' and MODE[0] == 'clash': sb = sites_start(prof)   # H5/H6（后台，不开窗口）
+        t8.start()
+    passed = browser_probe(o, prof, tick, False, tc, go)
     del o.fails[:n0]
     if not passed: return
     prov = threading.Event() if PROBE_ONLY[0] else sites_live(o, sb)   # 12-14 用户定：6 个网站后台哪个先查完就先把那一格填上（界面用，不进报告；最后正式结果照旧）
@@ -2490,7 +2517,7 @@ def _browser_test2(o, prof, pname, ls, tick, qfails, tc):
     while time.time() < end:
         now_hosts = {v[0] for v in seen.values()} | {v[0] for v in odir.values()} | {v[0] for v in omine.values()}
         if now_hosts - hosts: hosts |= now_hosts; last_new = time.time()
-        if set(NEED) <= {v[0] for v in seen.values()} and time.time() - t_start >= 30 and time.time() - last_new >= 15: break
+        if set(NEED) <= {v[0] for v in seen.values()} and time.time() - t_start >= 30 and (time.time() - last_new >= 15 or time.time() - t_start >= 40): break   # 12-17：用户自己的 Chrome 会不断连新的 Google 网址，等不到「15 秒没有新的」，所以三个页面都连上后最多看 40 秒
         try:
             for c in get('/connections').get('connections') or []:
                 m = c['metadata']; h = m.get('host') or ''
@@ -2501,13 +2528,14 @@ def _browser_test2(o, prof, pname, ls, tick, qfails, tc):
         except Exception: pass
         tick(f'浏览器实测中：打开了 Google，正在看连接（连接稳定了就结束，最多 90 秒），已看到 {len(seen)} 条相关连接')
         time.sleep(2)
+    t_end = time.time()
     top.join(15)
     bad = [v for v in seen.values() if v[2] == 'DIRECT' or not v[3]]
     nt = sum(1 for v in seen.values() if v[1] == 'tcp')
     if not seen: o.say(None, '浏览器实测', '一条相关连接都没看到，可能网页没打开，再测一次', code='BROWSER-NO-CONNECTIONS')
     else: o.say(not bad, '打开 Google 时 0 条直连', f'共 {len(seen)} 条（TCP {nt}、UDP {len(seen)-nt}），走 {sorted(set(v[2] for v in seen.values()))}' + (f'；直连/没命中规则 {len(bad)} 条！' if bad else ''), code='BROWSER-DIRECT')
     for v in bad[:15]: o.say(None, '  有问题的连接', str(v), code='BROWSER-DIRECT-DETAIL')
-    o.say(not odir, '浏览器实测期间没有去海外的直连', (f'有 {len(odir)} 条去海外的直连（含第三方网站）：' + '；'.join(f'{h}（{ip}，{rl}）' for h, ip, rl in list(odir.values())[:10]) + '。这些网站会看到你的国内 IP，告诉帮你配置的人') if odir else f'{BROWSER_SECONDS} 秒内 Chrome 去海外的连接都走了代理（国内网站直连不算）', code='BROWSER-OVERSEAS-DIRECT')
+    o.say(not odir, '浏览器实测期间没有去海外的直连', (f'有 {len(odir)} 条去海外的直连（含第三方网站）：' + '；'.join(f'{h}（{ip}，{rl}）' for h, ip, rl in list(odir.values())[:10]) + '。这些网站会看到你的国内 IP，告诉帮你配置的人') if odir else f'看了 {round(t_end - t_start)} 秒，Chrome 去海外的连接都走了代理（国内网站直连不算）', code='BROWSER-OVERSEAS-DIRECT')
     if omine: o.info('你自己写的直连规则或国内名单放行的直连（不算问题）', f'{len(omine)} 条：' + '；'.join(sorted({f'{h}（规则 {rl}）' for h, ip, rl in omine.values()})[:10]) + '。和 Claude 无关；如果是你没加过的规则，告诉帮你配置的人')
     if seen and not bad and not odir and BR['name'] == 'Chrome': save_snap(prof)
     if gw and gw[0]: tc.close(gw[0])
@@ -3902,8 +3930,16 @@ def est_secs(key, default):
     return default
 def day_len():
     # 体检大概多久：这台电脑做过就按它平时的用时说（12-16：慢的电脑 2～4 分钟根本不够）
-    a, b = est_secs('quick', 0), est_secs('browser', 0)
-    return f'这台电脑平时要 {max(1, round((a + b) / 60))} 分钟左右' if a and b else '一般 2～4 分钟，慢的电脑可能要 10 分钟'
+    # 同一台电脑也会差很多（有台慢电脑 5 分半到近 10 分钟）→ 按最近 3 次最快、最慢的写成一个范围
+    R = []
+    for k in ('quick', 'browser'):
+        try: T = [x for x in json.load(open(TIMING_F, encoding='utf-8')) if x.get('key') == k and x.get('secs')]
+        except Exception: T = []
+        xs = [float(x['secs']) for x in ([x for x in T if x.get('r') == 'pass'] or [x for x in T if x.get('r') == 'fail'])][-3:]
+        if not xs: return '一般 2～4 分钟，慢的电脑可能要 10 分钟'
+        R.append((min(xs), max(xs)))
+    lo, hi = (max(1, round((R[0][i] + R[1][i]) / 60)) for i in (0, 1))
+    return f'这台电脑平时要 {lo}～{hi} 分钟' if hi > lo else f'这台电脑平时要 {hi} 分钟左右'
 def timing_save(key, r):
     try:
         try: T = json.load(open(TIMING_F, encoding='utf-8'))
@@ -3991,12 +4027,14 @@ def view_text(vj):
 def last_daily_text():
     # 12-14：重新打开软件时首页能看到上次每天检查的结论（读最近一份自动存的 daily 报告第 2 行）
     try:
-        d = rep_dir(); fs = sorted((f for f in os.listdir(d) if REP_RE.match(f) and f.endswith('_daily.txt')), reverse=True)
-        if not fs: return ''
-        m = re.match(r'\d{4}(\d\d)(\d\d)_(\d\d)(\d\d)', fs[0])
-        with open(os.path.join(d, fs[0]), encoding='utf-8-sig') as f: f.readline(); line = f.readline().strip()
-        res = line.replace('结论：', '').split('。')[0]
-        return f'上次检查：{int(m.group(1))}月{int(m.group(2))}日 {m.group(3)}:{m.group(4)}，{res}。' if res else ''
+        d = rep_dir(); fs = sorted((f for f in os.listdir(d) if REP_RE.match(f) and f.endswith(('_daily.txt', '_recheck.txt'))), reverse=True)   # 12-16：体检后单独重查过的，按重查完的结论说
+        for n in fs:
+            m = re.match(r'\d{4}(\d\d)(\d\d)_(\d\d)(\d\d)', n)
+            with open(os.path.join(d, n), encoding='utf-8-sig') as f: f.readline(); line = f.readline().strip()
+            res = line.replace('结论：', '').split('。')[0]
+            if res.startswith(('点「开始体检」', '第一次用')): continue   # 没体检、只重查了电脑安全检查的，不算体检结论
+            return f'上次检查：{int(m.group(1))}月{int(m.group(2))}日 {m.group(3)}:{m.group(4)}，{res}。' if res else ''
+        return ''
     except Exception: return ''
 def hist_reports(cur=''):
     # 本机存的历史报告，新的在前：[(时间, 全文)]；和这一次一模一样的那份（刚做完自动存的）不重复发
@@ -4237,7 +4275,7 @@ class Api:
     def info(self):
         return {'version': VERSION, 'chrome': bool(CHROME), 'edge': False, 'browsers': ['chrome'], 'last': self.last, 'home': home_load(),
                 'profiles': [{'dir': d, 'name': n} for d, n in self.profs],
-                'units': {u: [v[2], v[3], v[4]] for u, v in UNITS.items()},
+                'units': {u: [v[2], round(re_secs(u)), v[4]] for u, v in UNITS.items()},
                 'consent': TELE.s.get('consent'), 'cid': TELE.s.get('cid', '')}
     def set_browsers(self, lst):
         v = [x for x in (lst or []) if x in ('chrome', 'edge', 'other')]
