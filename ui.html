@@ -25,7 +25,7 @@ button{font:inherit}
 .row .r.ok{color:var(--ok)}.row .r.bad{color:var(--bad);font-weight:600}.row .r.note{color:var(--note)}.row .r.run{color:var(--blue)}
 .mk{width:20px;height:20px;border-radius:50%;border:1.6px solid #c6cbd6;color:#c6cbd6;display:grid;place-items:center;font-size:11px;font-weight:700;flex:none}
 .mk.ok{border-color:var(--ok);color:var(--ok)}.mk.bad{border-color:var(--bad);background:var(--bad);color:#fff}.mk.note{border-color:var(--note);color:var(--note)}
-.mk.run{border-color:var(--blue);border-right-color:transparent;animation:rot .9s linear infinite}
+.mk.run{border-color:var(--blue);border-right-color:transparent;animation:rot .9s linear infinite var(--rd,0ms)}
 .row .more{color:#b5bccb;font-size:15px;flex:none}
 .q{display:inline-grid;place-items:center;width:15px;height:15px;border-radius:50%;background:#e3e7ef;color:#7a8294;font:700 10px/1 "Segoe UI",sans-serif;font-style:normal;margin-left:6px;cursor:pointer;vertical-align:1px;user-select:none}
 .q:hover,.q.on{background:var(--blue);color:#fff}
@@ -38,11 +38,11 @@ button{font:inherit}
 .stps .h{font-size:12px;color:var(--sub);padding:8px 14px;background:#fafbfd;border-bottom:1px solid var(--line)}
 .stp{display:flex;align-items:center;gap:10px;padding:9px 14px;border-top:1px solid #f0f2f6;cursor:pointer;font-size:13.5px}.stp:first-of-type{border-top:0}.stp:hover{background:#f6f8fc}
 .stp i{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:11px;color:#fff;flex:none;background:#c6cbd6}
-.stp.ok i{background:var(--ok)}.stp.bad i{background:var(--bad)}.stp.note i{background:var(--note)}.stp.run i{background:#fff;border:2px solid var(--blue);border-right-color:transparent;animation:rot .9s linear infinite;width:16px;height:16px}
+.stp.ok i{background:var(--ok)}.stp.bad i{background:var(--bad)}.stp.note i{background:var(--note)}.stp.run i{background:#fff;border:2px solid var(--blue);border-right-color:transparent;animation:rot .9s linear infinite var(--rd,0ms);width:16px;height:16px}
 .stp b{font-weight:600}.stp span{color:var(--sub);font-size:12.5px;flex:1;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.stp.bad span{color:var(--bad)}.stp.run span{color:var(--blue)}.stp em{font-style:normal;color:#b5bccb}
 .stps .grp{border:0;border-top:1px solid #f0f2f6;border-radius:0;margin:0;box-shadow:none}.stps .grp:first-of-type{border-top:0}
 .vc>.stps{margin-top:14px}
-.vc.pend .badge{background:#fff;border:4px solid var(--blue);border-right-color:transparent;animation:rot .9s linear infinite;box-shadow:none;color:transparent}
+.vc.pend .badge{background:#fff;border:4px solid var(--blue);border-right-color:transparent;animation:rot .9s linear infinite var(--rd,0ms);box-shadow:none;color:transparent}
 .rt{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:14px 20px 6px 58px}
 .rt .nd{background:#f6f8fc;border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-width:92px}
 .rt .nd b{display:block;font-size:11.5px;font-weight:500;color:var(--sub);margin-bottom:2px}.rt .nd span{font-size:13.5px;font-weight:600;color:var(--ink);word-break:break-all}
@@ -90,7 +90,7 @@ button{font:inherit}
 .grp>summary .c{margin-left:auto;font-weight:400;font-size:12px;color:var(--sub)}
 .grp>summary::after{content:"›";color:#b5bccb;font-size:16px;transition:.2s}.grp[open]>summary::after{transform:rotate(90deg)}
 .gi{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:12px;color:#fff;background:var(--ok);flex:none}
-.gi.bad{background:var(--bad)}.gi.note{background:var(--note)}.gi.info{background:#aab1c0}.gi.run{background:none;border:2.5px solid var(--blue);border-right-color:transparent;width:18px;height:18px;animation:rot .9s linear infinite}
+.gi.bad{background:var(--bad)}.gi.note{background:var(--note)}.gi.info{background:#aab1c0}.gi.run{background:none;border:2.5px solid var(--blue);border-right-color:transparent;width:18px;height:18px;animation:rot .9s linear infinite var(--rd,0ms)}
 .grp>summary .c.run{color:var(--blue);font-weight:600}
 .vc{background:var(--card);border:1px solid var(--line);border-radius:16px;margin-bottom:12px;overflow:hidden;box-shadow:0 1px 2px rgba(20,30,60,.04)}
 .vc .hero{display:flex;gap:18px;align-items:center;padding:20px 22px;background:linear-gradient(120deg,var(--hb1),var(--hb2))}
@@ -119,8 +119,11 @@ button{font:inherit}
 .sc{position:relative;font-size:11.5px;line-height:1;height:24px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;padding:0 4px;border-radius:6px;color:#fff;background:var(--ok);cursor:pointer;white-space:nowrap;overflow:visible}
 .tl.ok .big{color:var(--ok)}.tl.bad .big{color:var(--bad)}.tl.note .big{color:var(--note)}
 .sc.r{background:var(--bad)}.sc.g{background:#c9ced8;color:#3d4554}.sc.w{background:var(--note)}
-.sc.p{background:#fff;color:#9aa3b5;border:1.5px dashed #b9c0cc;animation:breathe 1.4s ease-in-out infinite,breathet 1.4s ease-in-out infinite;animation-delay:var(--bd,0ms)}
-.pgb{margin:8px 0 2px;max-width:720px}.vc .pgb{margin-top:10px}#detail>.pgb{margin:10px 22px}.pip{font-size:12.5px;min-width:104px}.rpg .pip{flex:none;min-width:150px;max-width:280px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rpg .dpb{flex:1 1 200px;min-width:60px}.pgs{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;font-size:12px;color:#9aa3b5}.pgs span{display:inline-flex;align-items:center;gap:5px}.pgs i{width:13px;height:13px;border-radius:50%;border:1.5px solid #cfd5e1;box-sizing:border-box;font:700 9px/10px 'Segoe UI',sans-serif;text-align:center;font-style:normal}.pgs .ok{color:var(--ink)}.pgs .ok i{background:var(--ok);border-color:var(--ok);color:#fff}.pgs .run{color:var(--blue);font-weight:600}.pgs .run i{border-color:var(--blue);border-top-color:transparent;animation:pgsp .9s linear infinite}.pgs .run.w0 i{animation:none}@keyframes pgsp{to{transform:rotate(360deg)}}
+/* 一整组都在等待时，共用一层呼吸动画。组内已有结果时，只让剩余待查项呼吸。 */
+#dcard .mx.d3 .scs.queuePulse{animation:breathe 1.4s ease-in-out infinite;animation-delay:var(--bd,0ms)}
+#dcard .mx.d3 .scs.queuePulse>.sc.p{animation:none}
+.sc.p{background:#d9dee6;color:#5f6779;border:1.5px dashed #7d8696;animation:breathe 1.4s ease-in-out infinite;animation-delay:var(--bd,0ms)}
+.pgb{margin:8px 0 2px;max-width:720px}.vc .pgb{margin-top:10px}#detail>.pgb{margin:10px 22px}.pip{font-size:12.5px;min-width:104px}.rpg .pip{flex:none;min-width:150px;max-width:280px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rpg .dpb{flex:1 1 200px;min-width:60px}.pgs{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;font-size:12px;color:#9aa3b5}.pgs span{display:inline-flex;align-items:center;gap:5px}.pgs i{width:13px;height:13px;border-radius:50%;border:1.5px solid #cfd5e1;box-sizing:border-box;font:700 9px/10px 'Segoe UI',sans-serif;text-align:center;font-style:normal}.pgs .ok{color:var(--ink)}.pgs .ok i{background:var(--ok);border-color:var(--ok);color:#fff}.pgs .run{color:var(--blue);font-weight:600}.pgs .run i{border-color:var(--blue);border-top-color:transparent;animation:pgsp .9s linear infinite var(--rd,0ms)}.pgs .run.w0 i{animation:none}@keyframes pgsp{to{transform:rotate(360deg)}}
 .reb{flex:none;align-self:flex-start;border:1px solid #cddcff;background:var(--blue2);color:var(--blue);border-radius:99px;padding:3px 12px;font-size:12px;cursor:pointer;white-space:nowrap;margin-left:6px}.reb:hover{border-color:var(--blue)}.reb:disabled{opacity:.6;cursor:default}.reb.all{margin:0;padding:5px 14px;font-size:12.5px}.ret{font-size:11px;color:var(--sub);margin-left:6px}
 .sc.n{background:#fff;color:#b5bccb;border:1.5px solid #e3e7ee}
 .sc.new{animation:pop .7s ease-out both;animation-delay:var(--nd,0ms)}
@@ -134,7 +137,7 @@ button{font:inherit}
 .sn.ok::before,.sn.note::before,.sn.bad::before,.sn.run::before{background:var(--ok)}
 .sn i{position:relative;z-index:1;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-weight:700;font-size:15px;color:#fff;background:#d5dae3;box-shadow:0 0 0 4px #fff}
 .sn.ok i{background:var(--ok)}.sn.note i{background:var(--note)}.sn.bad i{background:var(--bad)}
-.sn.run i{background:#fff;border:3px solid var(--blue);border-right-color:transparent;animation:rot .9s linear infinite;width:26px;height:26px}
+.sn.run i{background:#fff;border:3px solid var(--blue);border-right-color:transparent;animation:rot .9s linear infinite var(--rd,0ms);width:26px;height:26px}
 .sn b{margin-top:7px;font-size:13.5px;font-weight:600;color:var(--ink)}.sn.wait b{color:#9aa3b5}.sn.run b{color:var(--blue)}
 .sn span{font-size:12px;color:var(--sub);margin-top:2px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sn.run span{color:var(--blue)}.sn.bad span{color:var(--bad)}
 .sn.on b{text-decoration:underline;text-underline-offset:4px}.sn:hover b{color:var(--blue)}
@@ -175,16 +178,16 @@ button{font:inherit}
 .sv span.p{background:#fff;border:1px dashed #c9cfda;color:#9aa3b5}.sv span.n{background:#fff;border:1px solid #eceff4;color:#b5bccb}
 .tl .sv{flex-direction:column;align-items:stretch}.tl .sv span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tl .cap{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.vc .hero{min-height:154px;box-sizing:border-box}.vc.pend .wh{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-@keyframes breathe{0%,100%{border-color:#d5dae3;background:#fff}50%{border-color:#7d8696;background:#d9dee6}}
-@keyframes breathet{0%,100%{color:#b5bccb}50%{color:#5f6779}}
-.dots i.p,.sv span.p,.bar.pend .tr{animation:breathe 1.4s ease-in-out infinite;animation-delay:var(--bd,0ms)}.sv span.p{animation-name:breathe,breathet}
+/* 12-17：动画一律只动 transform 和 opacity（显卡直接画）。原来变颜色、移 left，每一下都要重排重画，一百多个一起动，慢电脑上光界面就占两成 */
+@keyframes breathe{0%,100%{opacity:.4}50%{opacity:1}}
+.dots i.p,.sv span.p,.bar.pend .tr{animation:breathe 1.4s ease-in-out infinite;animation-delay:var(--bd,0ms)}
 @keyframes pop{0%{transform:scale(.3);opacity:0}55%{transform:scale(1.3);opacity:1}100%{transform:scale(1)}}
 @keyframes flash{0%{background:#c8eed9;color:var(--ok)}100%{}}
 .dots i.new{animation:pop .7s ease-out both;animation-delay:var(--nd,0ms)}.sv span.new{animation:flash 1.6s ease-out both;animation-delay:var(--nd,0ms)}
 .tl .hl{outline:2px solid #1d2433;outline-offset:1px}.tl .sv span.hl{outline-offset:0;background:#e9edf3;color:var(--ink);font-weight:600}.tl .bar .lk.hl{outline:none;text-decoration:underline}
 .tl .pill{white-space:nowrap;flex:none}.bar.none .v,.bar.pend .v{font-size:11px}
 .lgd{margin-left:auto;display:flex;flex-wrap:wrap;gap:4px 10px;font-weight:400;font-size:11.5px;color:var(--sub)}.lgd>span{display:flex;align-items:center;gap:4px;white-space:nowrap}
-.lgd .sc{width:14px;height:12px!important;padding:0!important;border-radius:3px;cursor:default;display:inline-block;animation:none}.lgd .sc.p{background:#e6eaf0}
+.lgd .sc{width:14px;height:12px!important;padding:0!important;border-radius:3px;cursor:default;display:inline-block;animation:none}.dv .wrap,.dv .wrap *,.dv .wrap *::before,.dv .wrap *::after{animation:none!important}.dv .wrap{visibility:hidden}.lgd .sc.p{background:#e6eaf0;border-color:#9aa3b5}
 .tl .pill.o{background:#fff;color:#9aa3b5;border:1px solid #d5dae3}
 .bar.pend .tr{background:#fff;border:1px dashed #c9cfda;box-sizing:border-box}.bar.none .tr{background:#fff;border:1px solid #eceff4}.bar.pend .v,.bar.none .v{color:#b5bccb;font-weight:400}.tl{transition:background .4s}
 .tl.ok{--tc:var(--ok)}.tl.note{--tc:var(--note)}.tl.bad{--tc:var(--bad)}.tl.info{--tc:#b5bccb}
@@ -267,15 +270,15 @@ body{background:linear-gradient(180deg,#f5f7fc 0%,#eef1f8 100%)}
 .row .r.wait{color:#a3aab8}.mk.wait{border-style:dashed}
 #daily .row .chev{color:#b5bccb;font-size:15px;flex:none;transition:transform .2s;margin-left:-2px}#daily .row.on .chev{transform:rotate(90deg)}#daily .row.on{background:#f7f9fd}#daily .rx .it{padding-left:58px}#daily .rx{max-height:none}
 /* 12-14 用户：进度条做成「流星充能」：蓝→青渐变 + 柔光，一道亮光不停划过，最前端一个发光亮点；宽度 1 秒匀速滑动（每秒更新一次，看起来是连续的） */
-.dpb{position:relative;height:14px;border-radius:999px;background:#e6eaf2;overflow:hidden;box-shadow:inset 0 1px 2px rgba(16,24,40,.10)}
-.dpb i{position:relative;display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#2f5bff 0%,#4f86ff 55%,#7fd6ff 100%);box-shadow:0 0 12px rgba(79,134,255,.55);transition:width 2.5s linear;overflow:hidden;min-width:14px}
-.dpb i::before{content:'';position:absolute;top:0;bottom:0;left:-45%;width:45%;background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.75) 70%,rgba(255,255,255,0));transform:skewX(-20deg);animation:meteor 1.5s cubic-bezier(.4,0,.2,1) infinite;animation-delay:var(--md,0ms)}
+.dpb{position:relative;height:14px;border-radius:999px;background:#e6eaf2;overflow:hidden;contain:strict;box-shadow:inset 0 1px 2px rgba(16,24,40,.10)}
+.dpb i{position:relative;display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#2f5bff 0%,#4f86ff 55%,#7fd6ff 100%);box-shadow:0 0 12px rgba(79,134,255,.55);transition:none;overflow:hidden;min-width:14px;will-change:transform}
+.dpb i::before{content:'';position:absolute;top:0;bottom:0;left:-45%;width:45%;background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.75) 70%,rgba(255,255,255,0));animation:meteor 1.5s cubic-bezier(.4,0,.2,1) infinite;animation-delay:var(--md,0ms)}
 .dpb i::after{content:'';position:absolute;right:1px;top:50%;width:12px;height:12px;margin-top:-6px;border-radius:50%;background:radial-gradient(circle,#fff 0 30%,rgba(255,255,255,.4) 55%,rgba(255,255,255,0) 72%);box-shadow:0 0 10px 3px rgba(127,214,255,.85);animation:charge 1.1s ease-in-out infinite;animation-delay:var(--cd,0ms)}
-@keyframes meteor{0%{left:-45%}100%{left:110%}}
+@keyframes meteor{0%{transform:translateX(0) skewX(-20deg)}100%{transform:translateX(345%) skewX(-20deg)}}
 @keyframes charge{0%,100%{opacity:.75;transform:scale(.85)}50%{opacity:1;transform:scale(1.15)}}
 .pb{position:relative;height:12px;border-radius:999px;background:rgba(255,255,255,.22);box-shadow:inset 0 1px 2px rgba(0,0,0,.12)}
-.pb i{position:relative;border-radius:999px;background:linear-gradient(90deg,rgba(255,255,255,.55),#fff);box-shadow:0 0 12px rgba(255,255,255,.85);transition:width 2.5s linear;overflow:hidden;min-width:12px}
-.pb i::before{content:'';position:absolute;top:0;bottom:0;left:-45%;width:45%;background:linear-gradient(90deg,rgba(150,190,255,0),rgba(120,170,255,.7) 70%,rgba(150,190,255,0));transform:skewX(-20deg);animation:meteor 1.5s cubic-bezier(.4,0,.2,1) infinite}
+.pb i{position:relative;border-radius:999px;background:linear-gradient(90deg,rgba(255,255,255,.55),#fff);box-shadow:0 0 12px rgba(255,255,255,.85);transition:none;overflow:hidden;min-width:12px;will-change:transform}
+.pb i::before{content:'';position:absolute;top:0;bottom:0;left:-45%;width:45%;background:linear-gradient(90deg,rgba(150,190,255,0),rgba(120,170,255,.7) 70%,rgba(150,190,255,0));animation:meteor 1.5s cubic-bezier(.4,0,.2,1) infinite}
 .pb i::after{content:'';position:absolute;right:1px;top:50%;width:10px;height:10px;margin-top:-5px;border-radius:50%;background:#fff;box-shadow:0 0 10px 4px rgba(255,255,255,.95);animation:charge 1.1s ease-in-out infinite}
 </style></head>
 <body>
@@ -475,8 +478,8 @@ async function start(k){
   if(k==='guard'&&!await ask('断网开关守护检查','查看断网开关有没有在工作、自动重新上锁的计划任务在不在，只看不改。\n\nWindows 会弹窗问「是否允许更改」，请点「是」。','开始'))return;
   api.start(k);
 }
-function open(k){view=k;api.click('detail_'+k);$('detail').style.display='block';$('detail').scrollTop=0;renderDetail()}   // 12-14 用户定：窗口固定大小，不再自动调高度（fitWin 不再调用）
-function home(){view=null;$('detail').style.display='none'}
+function open(k){view=k;document.body.classList.add('dv');api.click('detail_'+k);$('detail').style.display='block';$('detail').scrollTop=0;renderDetail()}   // 12-14 用户定：窗口固定大小，不再自动调高度（fitWin 不再调用）
+function home(){view=null;lastDayFrame=null;document.body.classList.remove('dv');$('detail').style.display='none';if(S)render()}
 async function startLocal(){
   if(!S||!S.can_local){await ask('还不能做','要先点「开始体检」，全部通过以后才能做。','好的',false,'');return}
   if(!await ask('Claude 实测（可选）','想亲眼确认 Claude 走的是住宅 IP 时用，不做也没关系。约 2 分钟，分两步：\n\n第 1 步（约 20 秒）：软件先探路，确认线路没问题。你先别打开 Claude。\n\n第 2 步（90 秒）：出现黄色的「现在请打开 Claude」时，你自己打开 Claude 发一条消息，软件在旁边看它走哪条路。网页版请用 Chrome 开。\n\n软件自己不会打开、也不会连 Claude。','开始'))return;
@@ -528,11 +531,15 @@ async function helpMe(){HM='one';
   if(!r.ok){await ask('没发出去',r.msg,'好的',false,'');return}
   await form('已发送，扫码加我们',`${r.hist_sent||r.hist_fail?`<p style="margin:0 0 8px;color:#444">历史报告发了 ${r.hist_sent} 份${r.hist_fail?`，${r.hist_fail} 份没发出去`:''}。</p>`:''}<div class="qrbox"><div style="color:var(--sub)">你的编号</div><div class="cid">${esc(r.cid)}</div><img src="/qr.png" alt="微信二维码"><div>用微信扫码加我们，把上面的编号发过来，<br>我们就能看到你的检查结果，帮你看问题。</div></div>`,'好的','');}
 // 12-14 用户：进度条「不要顿挫感，要连续感」。结果页每秒整块重画，新画的进度条会直接跳到新位置 → 先放回上次的位置，再用 1 秒匀速滑过去
-function grabBars(root){const m={};root.querySelectorAll('.dpb i[data-k]').forEach(e=>{const pw=e.parentElement.getBoundingClientRect().width;if(pw)m[e.dataset.k]=e.getBoundingClientRect().width*100/pw});return m}   // 记下此刻实际滑到的位置（%）
+// 12-17：往前滑改成动 transform（显卡画）：宽度直接到新位置，再从刚才的位置滑过去；原来动 width，每一帧整页都要重新排版
+const barAt=e=>{const p=e.parentElement.getBoundingClientRect();return p.width?(e.getBoundingClientRect().right-p.left)*100/p.width:null};   // 此刻实际滑到的位置（%）
+function slideBar(e,c,t){const w=e.parentElement.getBoundingClientRect().width,d=(t-c)*w/100;if(!w||Math.abs(d)<.5)return;
+  e.animate([{transform:`translateX(${-d}px)`},{transform:'translateX(0)'}],t>=100?{duration:500,easing:'ease-out'}:{duration:2500})}   // 到 100% 时半秒冲到底（查完 / 发完后很快就换页面）
+function grabBars(root){const m={};root.querySelectorAll('.dpb i[data-k]').forEach(e=>{const x=barAt(e);if(x!=null)m[e.dataset.k]=x});return m}
 function keepBars(root,old){root.querySelectorAll('.dpb i').forEach(e=>{const now=Date.now();e.style.setProperty('--md',-(now%1500)+'ms');e.style.setProperty('--cd',-(now%1100)+'ms')});   // 12-14 用户：「只有前半段有闪」→ 流星光按统一时钟走，重画后接着划，不从头开始
   root.querySelectorAll('.dpb i[data-k]').forEach(e=>{const c=old&&old[e.dataset.k],t=e.style.width;
   if(c==null||parseFloat(t)<c-20)return;   // 新一轮从头开始：直接用新的，不倒着滑
-  e.style.transition='none';e.style.width=c+'%';void e.offsetWidth;e.style.transition=parseFloat(t)>=100?'width .5s ease-out':'';e.style.width=t})}   // 到 100% 时半秒冲到底（查完 / 发完后很快就换页面）   // 从刚才的位置接着滑向新目标
+  slideBar(e,c,parseFloat(t))})}   // 从刚才的位置接着滑向新目标
 const fmtB=b=>b>=1048576?(b/1048576).toFixed(2)+' MB':b>=1024?Math.round(b/1024)+' KB':Math.round(b)+' B';
 async function sendProg(n){
   // 发送进度：第二层弹窗，不给按钮。12-14 用户定：显示百分比、已发 / 总大小、网速；发完先到 100% 再原地换成二维码
@@ -553,7 +560,7 @@ async function sendProg(n){
     await new Promise(x=>setTimeout(x,400));
   }
   if(st.res&&st.res.ok){   // 12-14 用户报：发得快时只看到 20% 就跳二维码 → 发完用半秒冲到 100%，停一下；整个进度框至少显示约 1.5 秒
-    draw(st.n||n,st.n||n,100,true,st.total||0,st.total||0);const b=$('fc').querySelector('.dpb i');if(b)b.style.transition='width .5s ease-out';
+    draw(st.n||n,st.n||n,100,true,st.total||0,st.total||0);
     await new Promise(x=>setTimeout(x,Math.max(900,1500-(Date.now()-t0))))}
   $('fy').style.display='';if(!(st.res&&st.res.ok))$('mask2').classList.remove('on');return st.res}   // 12-14 用户定：发完不关框，直接在同一个框里换成二维码（不闪、不跳）
 async function banSend(){
@@ -598,6 +605,8 @@ function stOf(k){const x=sec(k);
   return['ok','通过'];}
 
 function render(){
+  // 详情覆盖首页，返回时再用最新结果补画一次。
+  if(view){renderDetail();drLive();return}
   const s=S,m=s.summary,top=$('top');
   // 12-13 用户定：大蓝卡只管「每天检查」；设定住宅 IP、查 IP、电脑安全检查等在各自那一行显示进度，蓝卡不转（要点 Windows「是」时例外）
   const wait=s.busy&&(s.status||'').startsWith('等你点「是」');
@@ -614,7 +623,7 @@ function render(){
   $('hs').classList.toggle('reds',!!rm);$('hs').title=$('ht').title=full;   // 12-15：标题最多两行，鼠标放上去看全部
   {const b=!dr&&m.kind==='bad'&&!/没联网|没找到 Chrome/.test(m.text);$('chrb').innerHTML=b?'<b>暂时别登录 Claude</b>，先把下面红色的修好':'<b>请用 Chrome 登录和使用 Claude</b>，别的浏览器查不出问题';$('chrb').classList.toggle('stop',b)}
   $('hs').classList.toggle('one',!!dr&&!wait);   // 12-13：检查中说明只占一行（等点「是」时照常全显示）
-  {const p=s.dbusy&&s.dpct!=null;$('pb').style.display=$('pbt').style.display=p?'block':'none';if(p){$('pb').firstChild.style.width=s.dpct+'%';$('pbt').textContent='大约完成 '+s.dpct+'%（'+dayT()+'）';}}
+  {const p=s.dbusy&&s.dpct!=null;$('pb').style.display=$('pbt').style.display=p?'block':'none';if(p){const e=$('pb').firstChild,w=s.dpct+'%';if(e.style.width!==w){const c=barAt(e);e.getAnimations().forEach(a=>a.cancel());e.style.width=w;if(c!=null&&s.dpct>=c-20)slideBar(e,c,s.dpct)}$('pbt').textContent='大约完成 '+s.dpct+'%（'+dayT()+'）';}}
   // 12-13：只有体检本身在跑时才写「检查中…」；别的检查（比如设定住宅 IP）在跑时写清楚在等谁
   {const own=s.dbusy||['quick','browser','local'].includes(s.busy);$('go').disabled=!!(s.busy||s.dbusy);
    $('go').textContent=own?'检查中…':s.busy?`等「${NAME[s.busy]||'当前检查'}」做完`:sec('quick')?'重新体检':'开始体检';}
@@ -627,7 +636,7 @@ function render(){
   $('localBox').innerHTML=s.can_local&&!s.dbusy&&!s.busy?`<button class="go2" id="localGo" title="${esc(INTRO.local)}">Claude 实测（可选）</button>`:'';
   if($('localGo'))$('localGo').onclick=startLocal;
   {const u=$('upd');u.style.display=s.newver?'':'none';if(s.newver)u.firstElementChild.textContent=`有新版 ${s.newver}，你用的是 ${info.version||''}`}
-  if(view){renderDetail();drLive()}
+
 }
 
 // 12-12：查 IP 的结果画成「结论卡 + 多源对照小卡片」，不再是一长串文字
@@ -833,6 +842,30 @@ function showCalls(ck){const L=DCALLS.filter(c=>!ck||c[0]===ck);if(!L.length)ret
 function dsecs(){   // 12-14：查完后进度条那一行改写用时，结论卡查时和查完一样高
   const q=sec('quick'),b=sec('browser'),t=(+(q&&q.secs)||0)+(+(b&&b.secs)||0),f=x=>x>=60?Math.floor(x/60)+' 分 '+Math.round(x%60)+' 秒':Math.round(x)+' 秒';
   return `查完了${q&&q.time?'（'+esc(q.time.slice(0,5))+' 开始）':''}${t?' · 用时 '+f(t):''} · 点下面色块看每一项`}
+function dayMeterText(){
+  const eta=S.deta>0?`还要约 ${S.deta>=60?Math.floor(S.deta/60)+' 分 '+(S.deta%60)+' 秒':S.deta+' 秒'}`:S.deta<0?'这一步比平时慢，还在查，请稍等…':'快好了…';
+  return '大约完成 '+S.dpct+'%，'+eta;
+}
+// 只有百分比和倒计时变化时，保留转圈、色块、焦点和当前滚动位置。
+let lastDayFrame=null;
+function updateDayMeter(k){
+  if(!S||!S.dbusy||S.dpct==null||(k!=='quick'&&k!=='browser')){lastDayFrame=null;return false}
+  const frame=JSON.stringify([k,S.busy,S.status,S.daily,sec('quick'),sec('browser'),S.rq,S.rmsg]);
+  const same=frame===lastDayFrame;
+  lastDayFrame=frame;
+  if(!same)return false;
+  const bar=document.querySelector('#dcard .dpb i[data-k="daily"]'), label=document.querySelector('#dcard .dpt');
+  if(!bar||!label)return false;
+  const text=dayMeterText();
+  if(bar.style.width!==S.dpct+'%'){
+    const at=barAt(bar);
+    bar.getAnimations().forEach(a=>a.cancel());
+    bar.style.width=S.dpct+'%';
+    if(at!=null&&S.dpct>=at-20)slideBar(bar,at,S.dpct);
+  }
+  if(label.textContent!==text)label.textContent=text;
+  return true;
+}
 function dailyCard(){
   const d=(S&&S.daily)||[],m=Object.fromEntries(d.map(r=>[r.id,r])),qb=S&&(S.busy==='quick'||S.busy==='browser'||S.dbusy);
   const six=['a','guard','route','leak','ip',m.browser?'browser':'chrome'];
@@ -859,7 +892,7 @@ function dailyCard(){
     const z=sec(kk);if(z)for(const l of z.lines){if(l[0]==='route')try{RT=JSON.parse(l[1])}catch(e){}if(l[0]==='routex')try{RX=JSON.parse(l[1])}catch(e){}}}
   const rtl=RT?`<div class="rtl" title="Claude 走这条路（用 ${esc(RT.probe||'')} 代替 Claude 探的路，不碰 Claude）"><span class="n"><b>你的电脑</b></span>`+RT.hops.map(([t,v])=>`<i>→</i><span class="n"><b>${esc(t)}</b>${esc(v)}</span>`).join('')+`<i>→</i>`+(RX?`<span class="n ex"><b>出口</b>${esc(RX.ip||'')} · ${esc(RX.loc||'')}</span>`:`<span class="n wt"><b>出口</b>${run?'探路中…':'?'}</span>`)+`</div>`:run?`<div class="rtl"><span class="n"><b>你的电脑</b></span><i>→</i><span class="n wt"><b>路线</b>探路后显示…</span></div>`:'';   // 12-14 用户报：结论卡先矮后高，路线没出来时先占一行
   let h=`<div class="vc ${cls}" id="dcard"><div class="hero"><div class="badge">${run?'·':{ok:'✓',bad:'✗',na:'?'}[cls]}</div><div style="min-width:0;flex:1"><div class="vw">${word}</div>`+
-    `<div class="ipb" style="font:700 22px/1.3 'Microsoft YaHei UI','Segoe UI',sans-serif">${run?`正在：${esc(cur?nm(cur.id).replace(/^\S+ /,''):fin?'汇总结果':'准备中')}`:bad?`${bad} 段有问题，先按红色的改`:doneN<6?(qs?`体检停下了：${esc(qs)}，先别用 Claude`:bs?`Chrome 检查停下了：${esc(bs)}`:doneN===5&&!m.browser?'Chrome 还没查完，再查一次':'有几段没查到，再查一次'):miss&&warns.every(w=>!MISS.test(w[1][1])||RF.test(w[1][1]))?`有 ${new Set(warns.filter(w=>RF.test(w[1][1])).map(w=>w[1][3])).size} 项重查没做成，再重查一次`:miss?`有 ${miss} 项没查到${canRe()?'，重查这几项就行':'，等一会儿再查一次'}`:'这台电脑能放心用 Claude'}</div>${rtl}${run&&!fin&&S.status&&S.dpct==null?`<div class="wh" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%">${esc(S.status.replace(/^👉 /,''))}</div>`:''}${run&&(S.dpct!=null||fin)?`<div class="dpw"><div class="dpb"><i data-k="daily" style="width:${fin?100:S.dpct}%"></i></div><div class="dpt">${fin?'查完了，正在出结果…':`大约完成 ${S.dpct}%，`}${fin?'':S.deta>0?`还要约 ${S.deta>=60?Math.floor(S.deta/60)+' 分 '+(S.deta%60)+' 秒':S.deta+' 秒'}`:S.deta<0?'这一步比平时慢，还在查，请稍等…':'快好了…'}</div></div>`:!run&&doneN?`<div class="dpw"><div class="dpt" style="color:#6b7385;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${dsecs()}${doneN<6?` · <b style="color:var(--note)">${doneN}/6 段查完</b>`:''}${fails.length?` · <a class="gocalls" data-ck="bad" style="color:var(--bad);font-weight:700;cursor:pointer">${fails.length} 项不合格（点看）</a>`:''}${warns.length?` · <a class="gocalls" data-ck="note" style="color:var(--note);font-weight:700;cursor:pointer">${warns.length} 条提醒（点看）</a>`:''}</div></div>`:''}`+
+    `<div class="ipb" style="font:700 22px/1.3 'Microsoft YaHei UI','Segoe UI',sans-serif">${run?`正在：${esc(cur?nm(cur.id).replace(/^\S+ /,''):fin?'汇总结果':'准备中')}`:bad?`${bad} 段有问题，先按红色的改`:doneN<6?(qs?`体检停下了：${esc(qs)}，先别用 Claude`:bs?`Chrome 检查停下了：${esc(bs)}`:doneN===5&&!m.browser?'Chrome 还没查完，再查一次':'有几段没查到，再查一次'):miss&&warns.every(w=>!MISS.test(w[1][1])||RF.test(w[1][1]))?`有 ${new Set(warns.filter(w=>RF.test(w[1][1])).map(w=>w[1][3])).size} 项重查没做成，再重查一次`:miss?`有 ${miss} 项没查到${canRe()?'，重查这几项就行':'，等一会儿再查一次'}`:'这台电脑能放心用 Claude'}</div>${rtl}${run&&!fin&&S.status&&S.dpct==null?`<div class="wh" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%">${esc(S.status.replace(/^👉 /,''))}</div>`:''}${run&&(S.dpct!=null||fin)?`<div class="dpw"><div class="dpb"><i data-k="daily" style="width:${fin?100:S.dpct}%"></i></div><div class="dpt">${fin?'查完了，正在出结果…':dayMeterText()}</div></div>`:!run&&doneN?`<div class="dpw"><div class="dpt" style="color:#6b7385;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${dsecs()}${doneN<6?` · <b style="color:var(--note)">${doneN}/6 段查完</b>`:''}${fails.length?` · <a class="gocalls" data-ck="bad" style="color:var(--bad);font-weight:700;cursor:pointer">${fails.length} 项不合格（点看）</a>`:''}${warns.length?` · <a class="gocalls" data-ck="note" style="color:var(--note);font-weight:700;cursor:pointer">${warns.length} 条提醒（点看）</a>`:''}</div></div>`:''}`+
     (()=>{if(run||!canRe())return '';if(S.rq.length)return reProg();const us=[...new Set(warns.filter(w=>MISS.test(w[1][1])&&w[1][3]).map(w=>w[1][3]))];return miss&&us.length&&!bad?`<div style="margin-top:6px"><button class="reb all" id="reMiss" data-re="${esc(us.join('|'))}">${warns.some(w=>RF.test(w[1][1]))?'再重查这':'只重查没查到的'} ${us.length} 项</button></div>`:''})()+
     `</div></div>`;
   // 12-14 用户：「查完了又超过了下方的显示空间，根治」→ 有红/黄时不再加一行色块和一个黄色列表（版式固定），列表放到点开的弹窗里
@@ -945,7 +978,8 @@ function dtile(r,n,name){
     const rq=canRe()&&b.its.some(([i])=>i[3]&&S.rq.includes(i[3]));
     return `<span class="sc ${rq?'p':{ok:'',note:'w',bad:'r'}[w]??'g'}" data-dd="${n}" data-di="${b.its.map(x=>x[1]).join(',')}" data-v="${b.its.map(([i])=>esc(rfT(i[1]))+(i[2]?'：'+esc(i[2]):'')).join('&#10;')}">${esc(b.l)}</span>`});
   const st2=tcount(r);
-  return `<div class="tl ${st==='wait'?'wait':st}" data-dd="${n}"><div class="tt2">${esc(name)}<span class="pill${st==='wait'?' o':''}">${pl}</span></div><div class="scs">${chips.join('')}</div><div class="cap cnt"><div class="cbar"><i class="${st2.c}" style="width:${st2.n?Math.round(st2.k*100/st2.n):0}%"></i></div><b>${st2.k}/${st2.n}</b></div></div>`}
+  const pendingGroup=r.st&&slots.length&&slots.every(b=>typeof b==='string');
+  return `<div class="tl ${st==='wait'?'wait':st}" data-dd="${n}"><div class="tt2">${esc(name)}<span class="pill${st==='wait'?' o':''}">${pl}</span></div><div class="scs${pendingGroup?' queuePulse':''}">${chips.join('')}</div><div class="cap cnt"><div class="cbar"><i class="${st2.c}" style="width:${st2.n?Math.round(st2.k*100/st2.n):0}%"></i></div><b>${st2.k}/${st2.n}</b></div></div>`}
 // 12-16 用户定：只写「9/19」，下面一条小进度条。数的是格子：查了几格 / 一共几格；颜色跟结果走（绿 / 橙 / 红）
 function tgroup(r){const GRP={'BL WebRTC':'3 站 RTC','IPPure RTC':'3 站 RTC','coffee RTC':'3 站 RTC','BL DNS':'3 站 DNS','IPPure DNS':'3 站 DNS','coffee DNS':'3 站 DNS','走代理':'探路','探路':'探路','探路出口':'探路'};
   const bk=[],by={};r.items.forEach((i,j)=>{if(i[0]==='info')return;const l=dshort(i[1]),g=GRP[l]||l;if(!by[g]){by[g]={l:g,its:[]};bk.push(by[g])}by[g].its.push([i,j])});return [bk,by]}
@@ -985,6 +1019,7 @@ function fitCard(){   // 12-14 用户：根治「超出下方」。窗口大小�
 addEventListener('resize',()=>fitCard());
 const lastRe=(k,x)=>k==='quick'||k==='browser'?['quick','browser'].map(i=>(sec(i)||{}).last||'').sort().pop():x.last;   // 结果页把网络和 Chrome 两段合在一起显示，重查时间也取两段里最新的
 function renderDetail(){
+  if(updateDayMeter(view))return;
   const k=view,busy=S&&(k.startsWith('ip')?S.busy2:S.busy),title=k==='off'?'关闭断网开关':NAME[k];
   let x=sec(k);
   const [c,t]=k==='off'?(x&&!x.done?['run','进行中…']:['',x?'做完了':'']):(k==='quick'||k==='browser')&&S&&S.dbusy?['run','检查中…']:stOf(k);
@@ -1095,7 +1130,7 @@ function renderDetail(){
     if(fine)h+=`<div class="fine">${esc(fine)}</div>`;
   }
   const ki=$('intro')&&$('intro').open;
-  document.documentElement.style.setProperty('--bd',`-${Date.now()%1600}ms`);   // 页面每秒刷新时呼吸灯接着上一拍走，不从头闪
+  {const n=Date.now(),R=document.documentElement.style;R.setProperty('--bd',`-${n%1400}ms`);R.setProperty('--rd',`-${n%900}ms`)}   // 页面每秒刷新时呼吸灯接着上一拍走，不从头闪
   {const ob=grabBars($('detail'));$('detail').innerHTML=h;keepBars($('detail'),ob)}fitCard();
   // 12-13 用户定：查的时候默认都收起；用户自己点开/收起的，按组名记住，刷新时不改回去
   const us=grpUser[k]||(grpUser[k]={});
@@ -1129,22 +1164,6 @@ $('profRow').onclick=async()=>{const ps=profList();if(ps.length<2)return;if(S&&(
 $('go').onclick=()=>start('daily');$('homeRow').onclick=()=>{if(sec('setip')||(S&&S.busy==='setip')||(S&&S.home))open('setip');else start('setip').then(()=>setTimeout(()=>{if(S&&(S.busy==='setip'||sec('setip')))open('setip')},900))};$('qall').onclick=()=>open('quick');
 
 addEventListener('pagehide',()=>{try{navigator.sendBeacon('/bye?t='+TOKEN,'')}catch(e){}});   // 12-14：窗口关掉就告诉后台退出
-// 12-17：动画限速。体检页上同时有一百多个动画，每秒画 60 次，慢电脑上光界面就占整台电脑的两成，把体检也拖慢了（慢电脑实测）。
-// 样子不变，只是少画几次：流光、转圈、进度条每秒约 15 次，方块的呼吸灯每秒约 5 次；按统一时钟走，页面重画后接着上一拍
-const ANI0=new WeakMap();let ANIN=0;
-function aniTick(){
-  let any=false;ANIN++;const now=Date.now(),todo=[];   // 先全部读完再改：边读边改会逼浏览器一遍遍重算样式
-  if(!document.hidden)for(const a of document.getAnimations()){
-    const t=a.effect&&a.effect.getTiming();if(!t)continue;
-    if(t.iterations===Infinity){any=true;const first=!ANI0.has(a);
-      if(first)ANI0.set(a,{slow:/^breathe/.test(a.animationName||'')});
-      if(first||!ANI0.get(a).slow||ANIN%3===0)todo.push([a,first,t.delay+now%(t.duration*2)])}
-    else if(t.duration>500&&a.transitionProperty==='width'){any=true;   // 进度条往前滑
-      const first=!ANI0.has(a);if(first)ANI0.set(a,now-(a.currentTime||0));
-      const c=now-ANI0.get(a);todo.push([a,first,c>=t.delay+t.duration?null:c])}}
-  for(const [a,first,c] of todo){if(first)a.pause();if(c===null)a.finish();else a.currentTime=c}
-  setTimeout(aniTick,any?66:300)}
-aniTick();
 async function loop(){try{const s=await api.poll(ver);if(s){ver=s.ver;S=s;render()}}catch(e){}setTimeout(loop,400)}
 window.addEventListener('load',async()=>{
   fillIcons();info=await api.info();$('ver').textContent=info.version;renderProf();
