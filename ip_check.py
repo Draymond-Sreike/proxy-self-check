@@ -13,6 +13,8 @@ proxy: None = 用系统代理；'' = 直连；'http://127.0.0.1:7897' = 指定�
 分流测试、Cloudflare 定位、电脑时区不归本模块（归日常体检）。
 """
 import base64
+import gzip
+from html import unescape
 import contextlib
 import json
 import os
@@ -24,10 +26,13 @@ import subprocess
 import tempfile
 import time
 import urllib.request
+import urllib.error
+import urllib.parse
+import ipaddress
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
-VERSION = '2.8 (rules = 规则讨论_12-10.md, 2026-12-16)'
+VERSION = '2.11 (rules = 规则讨论_12-10.md, 2026-12-19)'
 UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36'
 TIMEOUT = 15
 NOTE = '合格只代表能用，不代表马上能用；最准的还是用浏览器搜几次 Google，看弹不弹验证。'
@@ -78,7 +83,19 @@ def _opener(proxy):
     return urllib.request.build_opener(urllib.request.ProxyHandler({'http': proxy, 'https': proxy}))
 
 
+# 独立运行沿用标准库。由桌面版接入当前任务的停止信号。
+pause = time.sleep
+
+def log_way(row):
+    IPPURE_LOG.append(row)
+
+capture = subprocess.run
+
+def checkpoint():
+    pass
+
 def _get(url, proxy):
+    checkpoint()
     req = urllib.request.Request(url, headers={'User-Agent': UA})
     with _opener(proxy).open(req, timeout=TIMEOUT) as r:
         return r.read().decode('utf-8', 'replace')
@@ -92,12 +109,17 @@ def _try(fn, *a):
         return {'ok': False, 'data': None, 'error': (str(e) if isinstance(e, _Quota) else f'{type(e).__name__}: {e}'), 'sec': round(time.time() - t, 1)}
 
 
+def no_retry(error):
+    # 明确拒绝、限流、配额用尽时不自动重复同一请求
+    return bool(re.search(r'HTTP Error (?:401|403|429)\b', str(error)) or QUOTA_MSG in str(error))
+
 def _try_retry(fn, *a):
     """抓失败就隔几秒再试一次。"""
+    checkpoint()
     r = _try(fn, *a)
-    if r['ok'] or r['sec'] >= RETRY_ONLY_IF_FAST:          # 第一次已经耗到时限了，再来一次多半还是一样，别再拖
+    if r['ok'] or no_retry(r['error']) or r['sec'] >= RETRY_ONLY_IF_FAST:          # 第一次已经耗到时限了，再来一次多半还是一样，别再拖
         return r
-    time.sleep(RETRY_WAIT)
+    pause(RETRY_WAIT)
     r2 = _try(fn, *a)
     r2['sec'] = round(r['sec'] + RETRY_WAIT + r2['sec'], 1)          # 两次加起来的总耗时
     r2['tries'] = 2
@@ -135,7 +157,7 @@ def _render(url, proxy, budget_ms=12000, timeout=45):
         elif proxy:
             args.insert(1, '--proxy-server=' + proxy)
         try:
-            out = subprocess.run(args, capture_output=True, timeout=left, stdin=subprocess.DEVNULL,
+            out = capture(args, capture_output=True, timeout=left, stdin=subprocess.DEVNULL,
                                  creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout
             if len(out) <= 1000:
                 _BAD_EXE.add(exe)                          # 没超时却什么都没给：这个浏览器在这台电脑上用不了，后面先用别的
@@ -311,8 +333,8 @@ def _sweep_stale(max_age=3600):
 
 
 @contextlib.contextmanager
-def _browser_page(exe, proxy, deadline):
-    """开一个无界面浏览器（临时资料目录、随机调试端口），给出连好的页面；出来时一定关掉并删资料。"""
+def _browser_page(exe, proxy, deadline, *, window=False, flags=()):
+    """开一个独立浏览器（临时资料目录、随机调试端口），给出连好的页面；出来时一定关掉并删资料。"""
     prof = tempfile.mkdtemp(prefix='ipcheck_')
     p = ws = None
     try:
@@ -322,7 +344,17 @@ def _browser_page(exe, proxy, deadline):
             args.insert(1, '--no-proxy-server')
         elif proxy:
             args.insert(1, '--proxy-server=' + proxy)
-        p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+        start = {}
+        if window:
+            args.remove('--headless')
+            args[1:1] = ['--no-default-browser-check', '--disable-sync', '--disable-background-networking', *flags]
+            if os.name == 'nt':
+                si = subprocess.STARTUPINFO()
+                si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+                si.wShowWindow = 7  # SW_SHOWMINNOACTIVE，不抢焦点
+                start['startupinfo'] = si
+        checkpoint()
+        p = subprocess.Popen(args, **start, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         port, port_file, gone = None, os.path.join(prof, 'DevToolsActivePort'), None
         while time.time() < deadline and port is None:
@@ -339,7 +371,7 @@ def _browser_page(exe, proxy, deadline):
             except (OSError, ValueError):
                 pass
             if port is None:
-                time.sleep(0.2)
+                pause(0.2)
         if port is None:
             raise _RenderTimeout('浏览器没在时限内启动')
         tabs = json.loads(_LOCAL.open(f'http://127.0.0.1:{port}/json/list', timeout=5).read())
@@ -383,6 +415,7 @@ def _poll_until(get_html, ready, deadline, settle=8, log=None, now=time.time, sl
             if best:
                 return best
             raise _RenderTimeout('页面在时限内没加载出要的内容', html)
+        checkpoint()
         sleep(0.4)
 
 
@@ -570,33 +603,45 @@ def parse_coffee_score(html):
     return {'score': int(m.group(1)), 'score_only': True}
 
 
+def _ip2_tokens(html):
+    # 网站有时在表头里放入全角冒号、不换行空格或换行。
+    return [' '.join(unescape(t).split()).rstrip(':：').rstrip() for t in _flat(html)]
+
+
 def parse_ip2location(html):
-    tk = _flat(html)
-    i = _idx(tk, 'Geolocation Data')
-    j = _idx(tk, 'IP2Location.io IP Geolocation API')
-    if i < 0 or j < 0:
-        raise ValueError('no result table in page')
-    tk = tk[i:j]
+    return _ip2_rows(_ip2_tokens(html))
+
+
+def _ip2_rows(tk):
+    start = _idx(tk, 'Geolocation Data')
+    if start < 0: raise ValueError('no result table in page')
+    end = _idx(tk, 'IP2Location.io IP Geolocation API', start + 1)
+    if end < 0: raise ValueError('no result table in page')
+    tk = tk[start:end]
     pi = _idx(tk, 'Proxy Data')
     ci = _idx(tk, 'Country')
-    cc = next((re.sub(r'[\[\]]', '', v) for v in tk[ci + 1:ci + 4] if re.fullmatch(r'\[[A-Z]{2}\]', v)), '')
-
-    def f(label, start=0):
-        v = _after(tk, label, start, skip_long=False)
-        return v
-    d = {'usage_type': f('Usage Type'), 'as_usage_type': f('AS Usage Type'), 'category': f('Category'),
-         'isp': f('ISP'), 'asn': f('ASN'), 'domain': f('Domain'), 'timezone': f('Olson Time Zone'),
-         'country': cc, 'city': f('City'), 'net_speed': f('Net Speed'),
-         'anonymous_proxy': f('Anonymous Proxy', pi), 'proxy_type': f('Proxy Type', pi),
-         'proxy_usage_type': f('Proxy Usage Type', pi), 'threat': f('Threat', pi),
-         'last_seen': f('Last Seen', pi), 'provider': f('Provider', pi), 'fraud_score': f('Fraud Score', pi)}
-    if d['usage_type'] is None or d['anonymous_proxy'] is None:
+    country = next((s[1:-1] for s in tk[ci+1:ci+4] if re.fullmatch(r'\[[A-Z]{2}\]', s)), '') if ci >= 0 else ''
+    geo = {'usage_type':'Usage Type', 'as_usage_type':'AS Usage Type', 'category':'Category',
+           'isp':'ISP', 'asn':'ASN', 'domain':'Domain', 'timezone':'Olson Time Zone',
+           'city':'City', 'net_speed':'Net Speed'}
+    proxy = {'anonymous_proxy':'Anonymous Proxy', 'proxy_type':'Proxy Type', 'proxy_usage_type':'Proxy Usage Type',
+             'threat':'Threat', 'last_seen':'Last Seen', 'provider':'Provider', 'fraud_score':'Fraud Score'}
+    labels = set(geo.values()) | set(proxy.values()) | {
+        'IP Address','Country','Region','Zip Code','ZIP Code','Latitude','Longitude','Time Zone',
+        'Proxy Data','Geolocation Data','AS','Address Type','District','Continent','MCC','MNC','Mobile Brand'}
+    def value(part, label):
+        v = _after(part, label, skip_long=False)
+        return None if v in labels else v
+    d = {k: value(tk[:pi] if pi >= 0 else tk, label) for k, label in geo.items()}
+    d.update({k: value(tk[pi:], label) if pi >= 0 else None for k, label in proxy.items()})
+    d['country'] = country
+    raw = d.get('fraud_score') or ''
+    d['fraud_score'] = int(raw) if re.fullmatch(r'\d{1,3}',raw) and int(raw)<=100 else None
+    if d['anonymous_proxy'] not in ('Yes','No'): d['anonymous_proxy'] = None
+    if not any(_loaded(d[k]) for k in ('usage_type','as_usage_type','anonymous_proxy','proxy_type')) and d['fraud_score'] is None:
         raise ValueError('ip2location fields missing')
-    try:
-        d['fraud_score'] = int(d['fraud_score'])
-    except (TypeError, ValueError):
-        d['fraud_score'] = None
     return d
+
 
 
 def parse_ippure(html, ip):
@@ -619,34 +664,68 @@ def parse_ippure(html, ip):
     return d
 
 
-def parse_ipinfocv(html):
-    """ipinfo.cv/ip/<ip> 的缓存快照页（浏览器渲染）。"""
-    tk = _flat(html)
-    if _idx(tk, '网络类型') < 0:
-        raise ValueError('IPinfo.CV 页面没有结果')
-    ri = _idx(tk, '风险等级')
-    sc = next((v for v in tk[ri + 1:ri + 4] if re.fullmatch(r'\d+/100', v)), None) if ri >= 0 else None
-    labels = {'网络类型', '风险等级', '安全标记', '国家代码', '时区', '数据来源数', '组织', '详细信息'}
-
-    def val(label):                                        # 这一栏没内容时，下一个 token 是别的栏的标题，不能当值
-        v = _after(tk, label)
-        return None if v in labels else v
-    d = {'net_type': val('网络类型'), 'risk_level': val('风险等级'),
-         'score': int(sc.split('/')[0]) if sc else None, 'flags': val('安全标记'),
-         'country': val('国家代码'), 'timezone': val('时区'), 'sources': val('数据来源数'),
-         'org': val('组织')}
-    return d
+class _CVAddressError(ValueError):
+    pass
 
 
-def parse_cvtech(text):
-    """ipinfo.cv/api/ip/technical：RIR 登记信息（不用人机验证）。"""
+def _cv_check_target(tk, ip, pos):
+    # 只认主卡片和详细信息的地址。标题、URL、附近 IP 列表里出现目标字符串不算命中。
+    target = ipaddress.ip_address(ip)
+    found = False
+    for n in range(max(0,pos-18), min(len(tk)-1,pos+22)):
+        if tk[n] not in ('IP','IP 地址','IP地址'): continue
+        try:
+            value = ipaddress.ip_address(tk[n+1])
+        except ValueError:
+            continue
+        if value != target: raise _CVAddressError('网页 IP 与查询目标不符')
+        found = True
+    if not found: raise ValueError('网页没有可核对的 IP 地址')
+
+
+def parse_ipinfocv(html, ip=None):
+    """同一个解析器读取首次公开快照和渲染结果。查询路径必须提供目标地址。"""
+    tk = [' '.join(unescape(t).split()) for t in _flat(html)]
+    labels = {'网络类型','风险等级','安全标记','国家代码','时区','数据来源数','组织','详细信息',
+              '运营商','省份 / 州','城市','缓存网段','国家 / 地区','IP 地址','IP地址','IP','这组数据说明什么'}
+    tk = [v.rstrip(':：') if v.rstrip(':：') in labels else v for v in tk]
+    pos = _idx(tk,'网络类型')
+    if pos < 0: raise ValueError('IPinfo.CV 页面没有结果')
+    if ip is not None: _cv_check_target(tk, ip, pos)
+    tk = tk[pos:pos+65]
+    if '这组数据说明什么' in tk: tk = tk[:tk.index('这组数据说明什么')]
+    def values(label, count=1):
+        j = _idx(tk,label)
+        group = []
+        if j >= 0:
+            for v in tk[j+1:j+1+count]:
+                if v in labels: break
+                if _loaded(v) and v not in ('查询中','待加载'): group.append(v[:150])
+        return group
+    def val(label):
+        return next(iter(values(label)),None)
+    risk = values('风险等级',5)
+    match = re.search(r'(?<![\d.\-])(\d{1,3})\s*/\s*100(?!\d)', ' '.join(risk))
+    score = int(match[1]) if match and int(match[1]) <= 100 else None
+    flag = '、'.join(values('安全标记',8)) or None
+    country = val('国家代码')
+    if country and not re.fullmatch('[A-Z]{2}', country): country = None
+    return {'net_type':val('网络类型'), 'risk_level':risk[0] if risk and not re.match(r'^\d',risk[0]) else None,
+            'score':score, 'flags':flag, 'country':country, 'timezone':val('时区'),
+            'sources':val('数据来源数'), 'org':val('组织')}
+
+
+def parse_cvtech(text, ip=None):
+    """登记信息只作参考，不能替代安全分和网络类型。"""
     d = json.loads(text)
-    if not d.get('available'):
+    if ip is not None: _same_ip(d,ip)
+    if d.get('available') is not True:
         raise ValueError('IPinfo.CV 登记信息没有')
-    return {'registered_at': (d.get('registered_at') or '')[:10], 'last_changed': (d.get('last_changed') or '')[:10],
-            'allocation_type': d.get('allocation_type'), 'netblock': d.get('netblock'),
-            'network_name': d.get('network_name'), 'reg_org': d.get('org'),
-            'rpki': (d.get('rpki') or {}).get('status')}
+    result = {'registered_at':(d.get('registered_at') or '')[:10], 'last_changed':(d.get('last_changed') or '')[:10],
+              'allocation_type':d.get('allocation_type'), 'netblock':d.get('netblock'),
+              'network_name':d.get('network_name'), 'reg_org':d.get('org'), 'rpki':(d.get('rpki') or {}).get('status')}
+    if not any(result.values()): raise ValueError('IPinfo.CV 登记信息没有')
+    return result
 
 
 # ---------------- 抓取 ----------------
@@ -654,7 +733,303 @@ def _f_ipapi(ip, proxy): return parse_ipapi(_get(f'http://ip-api.com/json/{ip}?f
 def _f_ipinfo(ip, proxy): return parse_ipinfo(_get(f'https://ipinfo.io/{ip}', proxy))
 def _f_scam(ip, proxy): return parse_scamalytics(_get(f'https://scamalytics.com/ip/{ip}', proxy))
 def _f_iping(ip, proxy): return parse_iping(_get(f'https://www.iping.cc/ip/{ip}', proxy))
-def _f_ip2l(ip, proxy): return parse_ip2location(_get(f'https://www.ip2location.com/{ip}', proxy))
+def _resource(url, proxy, accept, timeout):
+    checkpoint()
+    req = urllib.request.Request(url, headers={'User-Agent':'ProxySelfCheck/4.9.11', 'Accept':accept, 'Accept-Encoding':'gzip'})
+    with _opener(proxy).open(req, timeout=timeout) as response:
+        encoding = response.headers.get('Content-Encoding','').lower()
+        if encoding == 'gzip':
+            with gzip.GzipFile(fileobj=response) as body:
+                data = body.read(2_000_001)
+        elif encoding in ('', 'identity'):
+            data = response.read(2_000_001)
+        else: raise ValueError('无法读取网站的压缩格式')
+    checkpoint()
+    if len(data) > 2_000_000:
+        raise ValueError('查询响应过大')
+    return data.decode('utf-8-sig', 'replace')
+
+
+def _api_json(url, proxy):
+    return json.loads(_resource(url, proxy, 'application/json', 6))
+
+
+def _same_ip(d, target):
+    if not isinstance(d, dict) or d.get('error') or not isinstance(d.get('ip'), str):
+        raise ValueError('接口没有返回有效结果')
+    if ipaddress.ip_address(d['ip']) != ipaddress.ip_address(target):
+        raise ValueError('接口返回的 IP 与查询目标不符')
+
+
+def parse_ip2_api(d, ip):
+    """IP2Location.io 免密接口。AS 不等于 ISP，UTC 偏移不能当作 Olson 时区。"""
+    _same_ip(d, ip)
+    cc = d.get('country_code')
+    if not isinstance(cc, str) or not re.fullmatch('[A-Z]{2}', cc) or type(d.get('is_proxy')) is not bool:
+        raise ValueError('IP2Location 接口缺少国家或代理标记')
+    result = {'country':cc, 'anonymous_proxy':'Yes' if d['is_proxy'] else 'No'}
+    if isinstance(d.get('city_name'), str) and d['city_name'] not in ('', '-'):
+        result['city'] = d['city_name'][:120]
+    return result
+
+
+def _ip2_page(ip, proxy):
+    raw = _resource(URL['ip2location'].format(ip=ip), proxy, 'text/html', 6)
+    tokens = _ip2_tokens(raw)
+    start = _idx(tokens,'Geolocation Data')
+    if start < 0: raise ValueError('IP2Location 未找到详情表')
+    target = _after(tokens, 'IP Address', start)
+    if not target or ipaddress.ip_address(target) != ipaddress.ip_address(ip):
+        raise ValueError('IP2Location 未找到目标 IP 的详情表')
+    return _ip2_rows(tokens)
+
+
+def _short_error(error):
+    text = str(error)
+    m = re.search(r'HTTP(?: Error)? (\d{3})\b', text)
+    if m: return 'HTTP ' + m[1]
+    if '次数用完' in text: return '次数已用完'
+    if '不符' in text: return 'IP 不匹配'
+    if '人机验证' in text: return '需要人机验证'
+    if '登记信息没有' in text: return '暂无记录'
+    if 'Timeout' in text or 'timed out' in text or '超时' in text: return '超时'
+    if '连接失败' in text: return '连接失败'
+    return '未取得有效数据'
+
+
+def _two_sources(api, page, early=None):
+    # 不管哪一路先返回，先展示已核对的数据。最终判断仍等两路合并，以免掩盖冲突。
+    if not api: return None, _try(page)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        web, basic = pool.submit(_try, page), pool.submit(_try, api)
+        for future in as_completed((web, basic)):
+            checkpoint()
+            result = future.result()
+            if early and result['ok']:
+                early(result['data'])
+                early = None
+    checkpoint()
+    return basic.result(), web.result()
+
+
+def _proof(data, api, page, fields, methods=('官方接口','网页')):
+    # 复核只展示白名单内的本次读数，绝不保存整页、原始响应、Cookie 或请求头。
+    rows = []
+    for method, part in zip(methods,(api,page)):
+        if not part: continue
+        values = part.get('data') or {}
+        cells = []
+        for k, name in fields:
+            v = values.get(k)
+            if v is None or v == '': continue
+            if k == 'bot': v = f'{v:g}%'
+            if k == 'score' and name == 'CV 安全分': v = f'{v}/100'
+            cells.append([name, str(v)[:130]])
+        rows.append({'method':method, 'seconds':part['sec'], 'fields':cells,
+                     'error':'' if part['ok'] else _short_error(part['error'])})
+    return dict(data, proof=rows)
+
+
+_IP2_FIELDS = (('country','国家'),('city','城市'),('anonymous_proxy','代理标记'),('usage_type','用途'),
+               ('as_usage_type','AS 用途'),('fraud_score','欺诈分'),('proxy_type','代理类型'),
+               ('proxy_usage_type','代理用途'),('provider','代理商'),('threat','威胁'),('last_seen','上次发现'),
+               ('isp','运营商'),('timezone','时区'),('asn','ASN'),('category','类别'),('net_speed','线路类型'))
+_PURE_FIELDS = (('type','IP 属性'),('source','IP 来源'),('score','IPPure 系数'),('bot','机器占比'),('asn','ASN'))
+
+
+def _f_ip2l(ip, proxy, early=None):
+    target = str(ipaddress.ip_address(ip))
+    api_url = 'https://api.ip2location.io/?ip=' + urllib.parse.quote(target)
+    api, page = _two_sources(lambda: parse_ip2_api(_api_json(api_url, proxy), ip),
+                             lambda: _ip2_page(target, proxy), early)
+    base = api['data']
+    if not page['ok']:
+        if not base:
+            raise RuntimeError('IP2Location 官方接口' + _short_error(api['error']) + '，网页' + _short_error(page['error']))
+        result = dict(base, partial='官方接口已返回国家和代理标记。网页' + _short_error(page['error']) + '，缺用途、欺诈分等详情')
+    else:
+        result = dict(page['data'])
+        missing = []
+        if not _loaded(result.get('usage_type')):
+            result.pop('usage_type',None)
+            missing.append('用途')
+        if result.get('fraud_score') is None: missing.append('欺诈分')
+        if not result.get('anonymous_proxy'): missing.append('代理标记')
+        if base:
+            for key in ('country', 'city', 'anonymous_proxy'):
+                if not _loaded(result.get(key)) and base.get(key): result[key] = base[key]
+            if base['anonymous_proxy'] == 'Yes' and result['anonymous_proxy'] == 'No':
+                result.update(anonymous_proxy='Yes', discrepancy='官方接口标为代理，网页未标记')
+        if missing: result['partial'] = '网页缺少' + '、'.join(missing)
+    return _proof(result, api, page, _IP2_FIELDS)
+
+
+
+def parse_pure_api(d, ip):
+    """my.ippure.com 只返回访问者。校验地址和类型，保留合法零分。"""
+    _same_ip(d, ip)
+    score = d.get('fraudScore')
+    if (type(score) not in (int, float) or not 0 <= score <= 100 or
+            type(d.get('isResidential')) is not bool or type(d.get('isBroadcast')) is not bool):
+        raise ValueError('IPPure 接口缺少属性、来源或有效系数')
+    return {'type': '住宅IP' if d['isResidential'] else '机房IP',
+            'source': '广播IP' if d['isBroadcast'] else '原生IP',
+            'score': f'{score:g}%', 'score_pct':score}
+
+
+# 只取结果区域附近的可读文字。没有匹配的 IP 就不带回任何字段。
+_PURE_TEXT = r"""(()=>{
+  const body=document.body;if(!body)return '';
+  const tree=document.createTreeWalker(body,NodeFilter.SHOW_TEXT);
+  let node,prev='',rows=[];
+  while((node=tree.nextNode())&&rows.length<170){
+    const el=node.parentElement;
+    if(!el||el.closest('script,style,svg,noscript,template,[hidden]'))continue;
+    const s=node.data.trim().replace(/\s+/g,' ').replace(/[<>|]/g,' ').slice(0,250);
+    if(!s)continue;
+    if(/quota is exhausted|今日查询次数已用完/i.test(s))return '今日查询次数已用完';
+    if(prev==='IP'&&/^[0-9a-f:.]+$/i.test(s)){
+      if(rows.length)break;
+      rows.push('IP');
+    }
+    if(rows.length)rows.push(s);
+    prev=s.replace(/[:：]$/,'').trim();
+  }
+  return rows.join('|');
+})()"""
+
+
+def _pure_piece(html, ip):
+    # 一帧里可能只有比例，也可能只有属性。必须先在同一结果区核对 IP。
+    tk = [re.sub(r'(?<!:)[:：]$', '', ' '.join(t.split())) for t in _flat(html)]
+    start = _idx(tk, 'IP')
+    if start < 0 or start+1 >= len(tk): return {}
+    try:
+        if ipaddress.ip_address(tk[start+1]) != ipaddress.ip_address(ip): return {}
+    except ValueError:
+        return {}
+    tk = tk[start+2:start+172]
+    if 'IP' in tk: tk = tk[:tk.index('IP')]
+    piece = {}
+    for key,label,pattern in [('type','IP属性',r'住宅|机房|数据中心|IDC|托管|家庭|商业'),
+                              ('source','IP来源',r'原生|广播'),('asn','ASN',r'^(?:AS)?\s*\d+')]:
+        value = _after(tk,label)
+        if _loaded(value) and re.search(pattern,value,re.I): piece[key] = value
+    # 百分号、bot 和数字可能分别位于几个相邻的 span。禁止把别的字段误当成比例。
+    for idx, word in enumerate(tk):
+        line = ' '.join(tk[idx:idx+4])
+        bot = re.match(r'^bot\s*[:：]?\s*(\d{1,3}(?:\.\d+)?)\s*[%％]',line,re.I)
+        if bot and float(bot[1]) <= 100: piece['bot'] = float(bot[1])
+        if word == 'IPPure系数':
+            score = re.match(r'^IPPure系数\s+(\d{1,3}(?:\.\d+)?)\s*[%％]',line)
+            if score and float(score[1]) <= 100:
+                piece.update(score=score[1]+'%',score_pct=float(score[1]))
+    return piece
+
+
+def _pure_core(d):
+    return bool(d.get('type')) and d.get('score_pct') is not None
+
+
+def _pure_page(ip, proxy, exe, flags=()):
+    """每次只访问一个目标页。只加载所需内容，在每帧内核对地址后再合并分批出现的字段。"""
+    if not exe: raise RuntimeError('本机未找到浏览器')
+    deadline = time.monotonic() + 20
+    flags = (*flags, '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
+             '--disable-backgrounding-occluded-windows')
+    with _browser_page(exe, proxy, deadline=time.time()+max(0,deadline-time.monotonic()), window=True, flags=flags) as ws:
+        ws.call('Network.enable')
+        # 只省略装饰性资源，保留样式、脚本和验证页面。
+        ws.call('Network.setBlockedURLs', urls=['*.woff', '*.woff2', '*.ttf', '*.ico'])
+        checkpoint()
+        ws.call('Page.navigate', url=URL['ippure'].format(ip=ip))
+        got = {}
+        last = None
+        settle = None
+        checked = -1
+        while True:
+            checkpoint()
+            text = ws.js(_PURE_TEXT) or ''
+            if 'quota is exhausted' in text.lower() or '今日查询次数已用完' in text:
+                _QUOTA_AT['ippure'] = time.time()
+                raise _Quota(QUOTA_MSG)
+            if text and text != last:
+                last = text
+                got.update(_pure_piece(text,ip))
+                if _pure_core(got):
+                    if got.get('source') and got.get('bot') is not None: return got
+                    if settle is None: settle = time.monotonic() + 4
+            if len(ws.ev) != checked:
+                checked = len(ws.ev)
+                _quota_check(ws)
+                problem = _ippure_problem(ws.ev)
+                if problem:
+                    if _pure_core(got): return got
+                    raise _Refused(problem)
+            left = min(deadline,settle or deadline)-time.monotonic()
+            if left <= 0:
+                if _pure_core(got) or got.get('bot') is not None: return got
+                raise _RenderTimeout('网页加载超时')
+            pause(min(left, .15 if got else .24))
+
+
+
+def _pure_basic(ip, proxy):
+    result = _try(lambda: parse_pure_api(_api_json('https://my.ippure.com/v1/info', proxy), ip))
+    log_way(('官方接口', result['sec'], '目标 IP 一致' if result['ok'] else _short_error(result['error'])))
+    if not result['ok']: raise RuntimeError(_short_error(result['error']))
+    return result['data']
+
+
+def desktop_ippure(ip, proxy, current_exit, exe, flags=(), early=None):
+    if time.time() - _QUOTA_AT.get('ippure', 0) < 3600: raise _Quota(QUOTA_MSG)
+    ip = str(ipaddress.ip_address(ip))
+    def page():
+        frame = _pure_page(ip, proxy, exe, flags)
+        d = frame if isinstance(frame,dict) else _pure_piece(frame,ip)
+        if not _pure_core(d) and (not current_exit or d.get('bot') is None):
+            raise ValueError('网页没有目标 IP 的属性和系数')
+        return d
+    def progress(data):
+        if early and _pure_core(data): early(data)
+    api, web = _two_sources((lambda: _pure_basic(ip, proxy)) if current_exit else None, page, progress)
+    base = api and api['data']
+    detail = dict(web['data'] or {})
+    reason = _short_error(web['error'])
+    log_way(('独立浏览器', web['sec'], '读到人机流量' if detail.get('bot') is not None else '部分字段' if detail else reason))
+    if not detail:
+        if base:
+            result = dict(base,partial='官方接口已返回属性、来源和系数。网页' + reason + '，缺人机流量')
+            return _proof(result,api,web,_PURE_FIELDS)
+        if QUOTA_MSG in web['error']: raise _Quota(QUOTA_MSG)
+        raise RuntimeError('IPPure ' + (('官方接口' + _short_error(api['error']) + '，') if api else '') + '网页' + reason)
+    if base:
+        # 只从已核对为同一 IP 的接口补值，保留两处各自的原始读数以供复核。
+        for k in ('type','source','score_pct','score'):
+            if detail.get(k) is None: detail[k] = base[k]
+        conflict = []
+        if ('住宅' in detail['type']) != ('住宅' in base['type']):
+            conflict.append('属性')
+            if '住宅' not in base['type']: detail['type'] = base['type']
+        if ('原生' in detail['source']) != ('原生' in base['source']):
+            conflict.append('来源')
+            if '原生' not in base['source']: detail['source'] = base['source']
+        if base['score_pct'] != detail['score_pct']:
+            conflict.append('系数')
+            if base['score_pct'] > detail['score_pct']:
+                detail.update(score_pct=base['score_pct'], score=base['score'])
+        if conflict: detail['discrepancy'] = '接口与网页的' + '、'.join(conflict) + '不同，按风险较高的结果判断'
+    if not _pure_core(detail): raise RuntimeError('IPPure 网页缺少目标 IP 的属性和系数')
+    missing = [name for key,name in [('source','来源'),('bot','人机流量')] if detail.get(key) is None]
+    if missing: detail['partial'] = '网页缺少' + '、'.join(missing)
+    return _proof(detail,api,web,_PURE_FIELDS)
+
+
+
+def query_source(key, fn, ip, proxy):
+    # 两路已经独立请求，禁止再把两路一起自动重跑。
+    once = key in ('ip2location', 'coffee', 'ipinfocv') or (key == 'ippure' and REAL_PAGE)
+    return (_try if once else _try_retry)(fn, ip, proxy)
 
 
 _LOADING = re.compile(r'loading|加载|^[\s.…·\-–—]*$', re.I)
@@ -678,17 +1053,13 @@ def _ippure_level(ip):
 
 
 def _cv_level(ip):
-    """IPinfo.CV 缓存页：页面上有这个 IP，网络类型和分数都有了才算齐（数据页面一出来就在，不用等整页 JS 跑完）。"""
     def level(html):
-        if ip not in html:
-            return 0
         try:
-            d = parse_ipinfocv(html)
+            data = parse_ipinfocv(html, ip)
         except ValueError:
             return 0
-        if not _loaded(d['net_type']):
-            return 0
-        return 2 if d['score'] is not None else 1
+        if not data['net_type']: return 0
+        return 2 if data['score'] is not None else 1
     return level
 
 
@@ -750,7 +1121,7 @@ def _quota_check(ws):
 QUOTA_MSG = 'IPPure 今天的免费次数用完了（它按出口 IP 每天限次数），明天再查'
 
 
-def _ippure_refused(ev):
+def _ippure_problem(ev):
     """IPPure 结果栏要的两个数据接口（ip-basic / ip-risk）被拒绝或没要到，结果栏就不会出来，不用再等。"""
     ids = {}
     for m in ev:
@@ -763,35 +1134,48 @@ def _ippure_refused(ev):
                 ids[i] = [k.group(1), None]
         elif i in ids:
             if m['method'] == 'Network.loadingFailed' and not p.get('canceled'):
-                ids[i][1] = False
+                ids[i][1] = '连接失败'
             elif m['method'] == 'Network.responseReceived':
-                ids[i][1] = (p.get('response') or {}).get('status', 0) < 400
+                status = (p.get('response') or {}).get('status', 0)
+                ids[i][1] = f'HTTP {status}' if status >= 400 else ''
     by = {}
     for k, ok in ids.values():
         by.setdefault(k, []).append(ok)
-    return len(by) == 2 and all(all(x is False for x in v) for v in by.values())   # 两个都没要到才算；只坏一个时页面可能还会重试
+    if len(by) == 2 and all(all(v) for v in by.values()):
+        return '、'.join(k + ' ' + v[-1] for k, v in by.items())
+    return ''
 
+def _ippure_refused(ev):
+    return bool(_ippure_problem(ev))
 
 def _f_ippure(ip, proxy):
     url, lv = f'https://ippure.com/?ip={ip}', _ippure_level(ip)
     html = err = None
+    problem = ''
+    def refused(events):
+        nonlocal problem
+        problem = _ippure_problem(events)
+        return bool(problem)
     if time.time() - _QUOTA_AT.get('ippure', 0) < 3600:
         raise _Quota(QUOTA_MSG)
     if 'ippure' not in _REAL_FIRST or not REAL_PAGE:
         t0 = time.time()
         try:
             html = _render_fast(url, proxy, lv, 'IPPure', _why(lambda h: parse_ippure(h, ip), ip, '结果一直停在「加载中」'),
-                                refused=_ippure_refused)
-            IPPURE_LOG.append(('后台浏览器', round(time.time() - t0, 1), '读到了'))
+                                refused=refused)
+            log_way(('后台浏览器', round(time.time() - t0, 1), '读到了'))
         except _Quota:
-            IPPURE_LOG.append(('后台浏览器', round(time.time() - t0, 1), '今天次数用完'))
+            log_way(('后台浏览器', round(time.time() - t0, 1), '今天次数用完'))
             raise
         except RuntimeError as e:
             err = e
-            IPPURE_LOG.append(('后台浏览器', round(time.time() - t0, 1), '网站拒绝' if isinstance(e, _Refused) else '没读到'))
+            log_way(('后台浏览器', round(time.time() - t0, 1), problem or ('接口没返回结果' if isinstance(e, _Refused) else '没读到')))
+            if 'HTTP 429' in problem:
+                raise RuntimeError('IPPure HTTP Error 429') from None
             if isinstance(e, _Refused):
                 _REAL_FIRST.add('ippure')
     if html is None:
+        checkpoint()
         if not REAL_PAGE:
             raise RuntimeError('IPPure 网站拒绝了后台查询') if isinstance(err, _Refused) else err
         html = REAL_PAGE(url, lv)                          # 后台不行 → 用用户自己的 Chrome 开一个窗口读
@@ -801,23 +1185,92 @@ def _f_ippure(ip, proxy):
     return d
 
 
-def _f_cv(ip, proxy):
-    """缓存快照页（要浏览器）+ 登记信息接口，两个有一个查到就算查到。两件事同时做。"""
-    url = f'https://ipinfo.cv/ip/{ip}'
+_CV_FIELDS = (('net_type','网络类型'),('risk_level','风险等级'),('score','CV 安全分'),('flags','安全标记'),
+              ('country','国家代码'),('timezone','时区'),('org','组织'),('sources','数据来源数'),
+              ('registered_at','登记日期'),('last_changed','最近变更'),('allocation_type','分配类型'),
+              ('reg_org','登记组织'),('network_name','网络名称'),('netblock','登记网段'),('rpki','RPKI'))
 
-    def page_job():
-        probe = _try(_get, url, proxy)
-        if 'Error 404' in probe['error']:                  # 网站没有这个 IP 的快照，不用开浏览器
-            return {'ok': True, 'data': {'no_snapshot': True}, 'error': '', 'sec': probe['sec']}
-        return _try_retry(lambda: parse_ipinfocv(_render_fast(
-            url, proxy, _cv_level(ip), 'IPinfo.CV', _why(parse_ipinfocv, ip, '结果没加载完整'), budget_ms=15000)))
-    with ThreadPoolExecutor(max_workers=2) as ex:
-        fp = ex.submit(page_job)
-        ft = ex.submit(_try_retry, lambda: parse_cvtech(_get(f'https://ipinfo.cv/api/ip/technical?ip={ip}', proxy)))
-        page, tech = fp.result(), ft.result()
-    if not page['ok'] and not tech['ok']:
-        raise RuntimeError(page['error'])
-    return {**(page['data'] or {}), **(tech['data'] or {})}
+
+def _cv_merge(first, later):
+    # 首屏已有的风险信息不能因二次渲染缺字段而消失。
+    result = {**first, **{k:v for k,v in later.items() if v is not None}}
+    if first.get('score') is not None and (later.get('score') is None or first['score'] < later['score']):
+        result.update(score=first['score'],risk_level=first['risk_level'])
+    if re.search('机房|云',first.get('net_type') or ''): result['net_type'] = first['net_type']
+    result['flags'] = '、'.join(dict.fromkeys(x for row in (first,later) for x in (row.get('flags') or '').split('、') if x)) or None
+    return result
+
+
+def _cv_read(url, proxy, accept):
+    # 仅对快速发生的临时网关错误或连接中断再试一次。限流、拒绝、超时不重发。
+    start = time.monotonic()
+    try:
+        return _resource(url, proxy, accept, 6)
+    except urllib.error.HTTPError as e:
+        if e.code not in (502,503,504) or e.headers.get('Retry-After'): raise
+    except (ConnectionResetError, ConnectionAbortedError):
+        pass
+    if time.monotonic()-start > 2: raise RuntimeError('连接失败')
+    pause(.3)
+    return _resource(url, proxy, accept, 4)
+
+
+def _f_cv(ip, proxy, early=None):
+    """普通快照和登记信息并行。正常首屏只下载一次；仅缺动态内容时使用临时浏览器。"""
+    ip = str(ipaddress.ip_address(ip))
+    url = URL['ipinfocv'].format(ip=ip)
+    deadline = time.monotonic()+12
+    browser = False
+    def page():
+        nonlocal browser
+        raw = _cv_read(url,proxy,'text/html')
+        checkpoint()
+        if re.search(r'请(?:先)?完成(?:下方的?)?人机验证|verify you are human|<title>Just a moment',raw,re.I):
+            raise _Refused('网页需要人机验证')
+        try:
+            first = parse_ipinfocv(raw,ip)
+        except _CVAddressError:
+            raise
+        except ValueError:
+            first = {}
+        if first.get('net_type') and first.get('score') is not None:
+            return first
+        # 页面本身没有给出全部判定字段。保留一切已核实的字段，不延长本轮等待预算。
+        left = deadline-time.monotonic()
+        try:
+            if left <= 0: raise _RenderTimeout('网页加载超时')
+            checkpoint()
+            browser = True
+            html = _render_until(url,proxy,_cv_level(ip),timeout=left,settle=2,block=RENDER_BLOCK)
+            data = _cv_merge(first,parse_ipinfocv(html,ip))
+        except Exception:
+            if not (first.get('net_type') or first.get('score') is not None or first.get('flags')): raise
+            data = first
+        if not (data.get('net_type') or data.get('score') is not None or data.get('flags')):
+            raise ValueError('网页没有有效读数')
+        return data
+
+    def registry():
+        target = 'https://ipinfo.cv/api/ip/technical?ip=' + urllib.parse.quote(ip)
+        return parse_cvtech(_cv_read(target,proxy,'application/json'),ip)
+
+    tech, web = _two_sources(registry,page,early)
+    result = {**(web['data'] or {}), **(tech['data'] or {})}
+    problem = _short_error(web['error'])
+    if problem == 'HTTP 404':
+        result['no_snapshot'] = True
+        problem = '未收录这个 IP（404）'
+    if not web['ok'] and not tech['ok']:
+        raise RuntimeError('IPinfo.CV 网页' + problem + '，登记信息' + _short_error(tech['error']))
+    messages = []
+    if not web['ok']:
+        messages.append('只查到登记信息，网页' + problem + '，没有网络类型和安全分')
+    else:
+        missing = [name for key,name in (('net_type','网络类型'),('score','安全分')) if result.get(key) is None]
+        if missing: messages.append('网页缺少' + '、'.join(missing))
+    if not tech['ok']: messages.append('登记信息' + _short_error(tech['error']))
+    if messages: result['partial'] = '。'.join(messages)
+    return _proof(result,tech,web,_CV_FIELDS,methods=('登记信息','网页快照（含浏览器补查）' if browser else '网页快照'))
 
 
 def _f_coffee(ip, proxy):
@@ -833,8 +1286,8 @@ SOURCES = {'ip-api': _f_ipapi, 'ipinfo': _f_ipinfo, 'scamalytics': _f_scam, 'ipi
 
 def fetch_all(ip, proxy=None):
     with ThreadPoolExecutor(max_workers=len(SOURCES)) as ex:
-        # coffee / ipinfocv 在自己里面重试过了，这里不再叠一次
-        futs = {k: ex.submit(_try if k in ('coffee', 'ipinfocv') else _try_retry, f, ip, proxy)
+        # 每站自己处理必要的回退，外层不重复整组查询
+        futs = {k: ex.submit(query_source, k, f, ip, proxy)
                 for k, f in SOURCES.items()}
         return {k: f.result() for k, f in futs.items()}
 
@@ -998,7 +1451,8 @@ def judge(ip, src):
                 add('ip2location', key, label, v, 'fail' if 'DCH' in v else 'ok' if re.search(r'\((ISP|MOB)\)', v) else 'warn',
                     'ISP/MOB → 合格；含 DCH（机房）→ 不合格；其它（COM/ORG…）→ 注意')
         v = i2.get('anonymous_proxy')
-        add('ip2location', 'anonymous_proxy', 'Anonymous Proxy', v, 'fail' if v == 'Yes' else 'ok', 'Yes → 不合格')
+        if v in ('Yes', 'No'):
+            add('ip2location', 'anonymous_proxy', 'Anonymous Proxy', v, 'fail' if v == 'Yes' else 'ok', 'Yes → 不合格')
         for key, label in (('proxy_type', 'Proxy Type'), ('proxy_usage_type', 'Proxy Usage Type'), ('provider', 'Provider（代理商）')):
             v = i2.get(key)
             if v is not None:
@@ -1011,8 +1465,8 @@ def judge(ip, src):
         if fs is not None:
             add('ip2location', 'fraud_score', 'Fraud Score', fs, 'ok' if fs < 10 else 'warn' if fs < 70 else 'fail',
                 '<10 合格；10~69 注意；70 以上（高风险）不合格')
-        add('ip2location', 'category', 'Category', i2.get('category'), 'info', '只显示')
-        add('ip2location', 'net_speed', 'Net Speed（线路类型）', i2.get('net_speed'), 'info', '只显示')
+        for key, label in [('category','Category'),('net_speed','Net Speed（线路类型）'),('country','国家'),('city','城市')]:
+            if i2.get(key): add('ip2location', key, label, i2[key], 'info', '只显示')
 
     # ---- IPPure
     if pu:
@@ -1029,6 +1483,10 @@ def judge(ip, src):
             add('ippure', 'bot', '人机流量（机器占比）', f"{pu['bot']}%", _bot_status(pu['bot']),
                 '机器 <30% 合格；30~50% 注意；≥50% 不合格')
 
+    for key, data in (('ip2location', i2), ('ippure', pu), ('ipinfocv', cv)):
+        for field, label in (('partial','部分结果'),('discrepancy','来源差异')):
+            if data and data.get(field): add(key, field, label, data[field], 'info', '仅按查到的字段判断')
+
     # ---- IPinfo.CV
     if cv:
         v = cv.get('net_type') or ''
@@ -1040,7 +1498,7 @@ def judge(ip, src):
                 'IPinfo.CV 没有收录这个 IP' if cv.get('no_snapshot') else 'IPinfo.CV 这次没读到', 'info',
                 '没有数据 → 只说明，不影响结果')
         if cv.get('score') is not None:
-            add('ipinfocv', 'score', 'CV 安全分', f"{cv['score']}/100（{cv.get('risk_level')}）",
+            add('ipinfocv', 'score', 'CV 安全分', f"{cv['score']}/100" + (f"（{cv['risk_level']}）" if cv.get('risk_level') else ''),
                 'ok' if cv['score'] >= 90 else 'warn', '≥90 合格；<90 注意')
         if cv.get('flags'):
             hard = re.search('数据中心|机房|代理|VPN|Tor|匿名', cv['flags'])
@@ -1098,6 +1556,9 @@ def judge(ip, src):
     else:
         verdict = 'PASS'
         head = f'合格：查了 {ok_n} 个网站，没有一项不合格' + (f'（有 {len(warns)} 条注意）' if warns else '')
+    partial_n = sum(bool((v.get('data') or {}).get('partial')) for v in src.values() if v.get('ok'))
+    if partial_n:
+        head += f'（{partial_n} 家只返回部分结果）'
     r = {'ip': ip, 'verdict': verdict, 'head': head, 'items': items, 'location': loc,
          'matrix': _matrix(a, b, sc, pg, cf, i2, pu, cv, loc, items), 'sources': src,
          'sources_failed': [k for k, v in src.items() if not v['ok']],
@@ -1231,7 +1692,8 @@ def _matrix(a, b, sc, pg, cf, i2, pu, cv, loc, items=()):
           'iping': ('代理' if (pg.get('is_proxy') or '').lower() == 'true' else '无') if pg.get('is_proxy') else None,
           'ip.net.coffee': ('、'.join(k for k in ('vpn', 'proxy', 'tor', 'crawler') if cf.get(k) not in (None, '未检测到')) or '无')
           if cf and not cf.get('score_only') else None,
-          'IP2Location': (i2.get('proxy_type') if i2.get('proxy_type') not in ('-', '') else '无') if i2 else None}
+          'IP2Location': (i2['proxy_type'] if i2.get('proxy_type') not in (None, '-', '')
+                          else {'Yes':'代理', 'No':'无'}.get(i2.get('anonymous_proxy')))}
     row('代理 / VPN', px, '任一网站检测到 → 不合格', lambda v: 'ok', yes=lambda x: x != '无', word='代理')
     # 纯净度 / 欺诈分：状态取各站对应项里最差的
     pure_codes = {'scamalytics.score', 'coffee.score', 'ippure.score', 'ip2location.fraud_score', 'ipinfocv.score'}
@@ -1277,6 +1739,8 @@ def _compat(r):
         cnt = Counter(x['status'] for x in mine)
         res = ('；'.join(f"{ST_ZH[s]} {n}" for s, n in sorted(cnt.items(), key=lambda y: ST_ORDER[y[0]]))
                if src[k]['ok'] else '这次没自动查到，请在浏览器里看（下方链接）')
+        partial = (src[k].get('data') or {}).get('partial') if src[k]['ok'] else ''
+        if partial: res = '部分结果，' + partial + '。' + res
         r['checked'].append({'name': name, 'ok': src[k]['ok'], 'result': res, 'url': URL[k].format(ip=r['ip'])})
     r['head_evidence'] = [{'site': c['name'], 'text': c['result'], 'url': c['url']} for c in r['checked']]
 

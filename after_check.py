@@ -53,8 +53,10 @@ $o.now_t = U (Get-Date)
 $o | ConvertTo-Json -Compress -Depth 6
 """
 
+capture = subprocess.run   # 自检界面可以提供支持停止的执行器
+
 def ps_json(script, timeout=180):
-    r = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
+    r = capture(['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
                        capture_output=True, timeout=timeout, creationflags=NOWIN)
     out = r.stdout.decode('utf-8', 'replace').strip()
     return json.loads(out[out.find('{'):]) if '{' in out else {}
