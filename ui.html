@@ -171,6 +171,16 @@ button{font:inherit}
 #dcard .tl .cnt b{white-space:normal;font-size:12px}
 #dcard .tl.bad .cnt b{color:var(--bad)}
 .ruleFocus{display:flex;align-items:center;gap:9px;max-width:100%;padding:5px 9px;margin-top:5px;border:1px solid #f0d298;border-radius:7px;color:#814609;background:#fffaee;cursor:pointer;text-align:left;font-size:13px;line-height:1.4}
+.ruleStrip{display:flex;align-items:center;gap:8px;max-width:100%;margin-top:6px}
+.ruleStrip .ruleFocus{min-width:0;margin:0}
+.ruleStrip .reb,.prefixItem .reb{align-self:center;margin:0;padding:4px 12px;line-height:1.45}
+.prefixItem{display:flex;align-items:center;gap:10px;margin:5px 0 7px}
+.prefixItem b{flex:1;min-width:0;overflow-wrap:anywhere}
+.prefixItem.seen b{color:var(--sub);font-weight:500}
+.prefixReason{margin:5px 0 0;line-height:1.6}
+.prefixPast{margin-top:8px}
+.prefixPast summary{cursor:pointer;color:var(--sub)}
+@media(max-width:640px){.ruleStrip{align-items:flex-start;flex-wrap:wrap}.ruleStrip .ruleFocus{flex-wrap:wrap;row-gap:3px}.ruleStrip .ruleFocus b{white-space:normal;overflow-wrap:anywhere}}
 .ruleFocus.bad{background:#fff4f2;border-color:#f5c4bf;color:#aa2826}
 .ruleFocus strong,.ruleFocus span{white-space:nowrap;flex:none}
 .ruleFocus b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;color:var(--ink)}
@@ -1041,7 +1051,26 @@ function ruleLines(i){
   if(!/^(规则顺序与模板不同，未发现抢先匹配|前置规则影响没查到|规则顺序或内容不对)$/.test(i[1]))return [];
   return String(i[2]||'').match(/第 \d+ 条 · [^。；\n]+? → [^。；\n]+/g)||[];
 }
+function prefixButton(i,a){
+  if(!a||!canRe()||i[3]!=='route'||wasStopped('quick'))return '';
+  const q=sec('quick'),blocked=!q?.done||q.skipped||S.dbusy||S.rq.includes('route')||['quick','recheck'].includes(S.busy);
+  const label=a.seen?'恢复提醒':'我知道了';
+  const tip=a.seen?'下次检查时再次提醒这条规则':'只确认这一条。每次仍会检查，规则变化后会重新提醒。';
+  return `<button type="button" class="reb prefixAck" data-notice-ack="${esc(a.id)}" ${blocked?'disabled':''} title="${tip}" aria-label="${label} · ${esc(a.label)}">${label}</button>`;
+}
+function prefixDetails(i){
+  const ops=i[5]?.prefixActions;
+  if(!ops?.length||!canRe()||i[3]!=='route'||!['ok','note'].includes(i[0])||wasStopped('quick'))return '';
+  const active=ops.filter(a=>!a.seen),past=ops.filter(a=>a.seen);
+  const row=a=>`<div class="prefixItem${a.seen?' seen':''}"><b class="ruleLine">${esc(a.label)}</b>${prefixButton(i,a)}</div>`;
+  const archived=past.map(row).join('');
+  const note=active.length?'点「我知道了」只收起对应规则的提醒。':'已确认的规则仍会在每次体检时检查。';
+  return (active.length?active.map(row).join(''):archived)+
+    `<div class="prefixReason">只匹配列出的完整域名，未抢先匹配 Claude 的 5 个域名。${note}新规则或有变化的规则会重新提醒。</div>`+
+    (active.length&&past.length?`<details class="prefixPast"><summary>已确认 ${past.length} 条</summary>${archived}</details>`:'');
+}
 function detailText(i){
+  const prefix=prefixDetails(i);if(prefix)return prefix;
   let text=String(i[2]||''),html='';
   for(const line of ruleLines(i)){
     const j=text.indexOf(line);
@@ -1061,8 +1090,11 @@ function ruleFocus(rows){
   if(j<0)return '';
   const it=its[j],lines=ruleLines(it),bad=it[0]==='bad';
   const tag=bad?'规则冲突':it[1]==='前置规则影响没查到'?'规则待核查':'额外规则 · 未发现冲突';
-  const more=lines.length>1?'查看全部':'查看详情';
-  return `<button type="button" class="ruleFocus${bad?' bad':''}" data-dd="${n}" data-di="${j}" title="${esc(it[2])}"><strong>${tag}</strong><b>${esc(lines[0])}</b><span>${more} ›</span></button>`;
+  const pending=it[5]?.prefixActions?.filter(a=>!a.seen)||[];
+  const more=pending.length>1?`逐条确认（${pending.length}）`:lines.length>1?'查看全部':'查看详情';
+  const open=`<button type="button" class="ruleFocus${bad?' bad':''}" data-dd="${n}" data-di="${j}" title="${esc(it[2])}"><strong>${tag}</strong><b>${esc(lines[0])}</b><span>${more} ›</span></button>`;
+  const ack=pending.length===1?prefixButton(it,pending[0]):'';
+  return ack?`<div class="ruleStrip">${open}${ack}</div>`:open;
 }
 function showCalls(ck){const L=DCALLS.filter(c=>!ck||c[0]===ck);if(!L.length)return;drShow(ck==='bad'?`不合格的 ${L.length} 项`:ck==='note'?`提醒 ${L.length} 项`:'要看的几项','',L.map(([k,n,i])=>`<div class="dr"><span class="dot ${k}"></span><div><div><b>${esc(n)}</b>　${esc(rfT(i[1]))}</div>${i[2]?`<div class="j">${detailText(i)}</div>`:''}${reviewActions(i)}</div></div>`).join(''))}
 function formatDuration(x){

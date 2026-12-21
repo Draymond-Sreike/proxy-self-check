@@ -10,7 +10,7 @@ from functools import wraps
 
 import ipaddress
 from contextlib import contextmanager
-VERSION = 'v4.9.22'
+VERSION = 'v4.9.23'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 DNS_SITES_MAX = 60         # DNS 泄露测试网站最多等的秒数（从开跑算起）
 SLOW_MS = 1500             # Claude（经出口）测速超过这个毫秒数算慢（12-12：平时 270–490ms，取约 3 倍）
@@ -942,7 +942,7 @@ def prefix_difference(config, active):
             return f'配置与内核不一致。内核中的{describe(b)}。配置中的{describe(a)}'
 
 
-def direct_target_lookup():
+def direct_target_lookup(targets):
     # 按本轮内核对象的实际类型核实别名。组当前选中 DIRECT 也不等于固定直连。
     proxies = None
     def check_target(name):
@@ -961,6 +961,7 @@ def direct_target_lookup():
             return '目标是可切换的代理组，不能确认它始终直连'
         if item.get('dialer-proxy') or item.get('dialerProxy'): return '目标还经过其他代理，无法确认最终去向'
         if item.get('type') not in ('Direct', 'DIRECT'): return '内核未确认该目标为固定直连'
+        targets[name] = {k:item[k] for k in ('interface-name','interfaceName','routing-mark','udp','provider-name') if k in item}
         return ''
     return check_target
 
@@ -1024,10 +1025,65 @@ def domain_prefix(rules, exit_group, live=False, check_target=None):
             if why:
                 unknown.append(rule_brief(i, t, host, target) + '。' + why)
             else:
-                extras.append(rule_brief(i, t, host, target, direct=True))
+                extras.append(((host,target),rule_brief(i, t, host, target, direct=True)))
     if pending: unknown.append('未确认以下域名的有效规则 ' + '、'.join(sorted(pending)))
     return prefix, conflicts, unknown, extras, pending
 
+
+# 只记住经配置和运行内核双重核实的无关精确直连。规则每次照查，条号仅供显示。
+PREFIX_OK = '额外规则已确认，未发现抢先匹配'
+
+def _prefix_entries(found, exit_name, yaml, targets):
+    # 相同别名下更换绑定网卡也应重报。忽略延迟、连接历史和前面插入的其他规则。
+    bindings = {}
+    for block in re.split(r'(?m)^ *- +(?=[\w-]+:|\{)',ysec(yaml+'\n','proxies'))[1:]:
+        name = re.search(r'(?:^|[\n{,])\s*name:\s*([^,\n}]+)',block)
+        if name:
+            alias = name[1].strip().strip('\'"')
+            if alias in targets:
+                bindings[alias] = block.strip()
+    counts, entries = {}, []
+    for (host,target),label in found:
+        pair = host,target
+        counts[pair] = counts.get(pair,0)+1
+        facts = [1,'DOMAIN',host,target,counts[pair],exit_name,targets.get(target),bindings.get(target)]
+        key = hashlib.sha256(json.dumps(facts,sort_keys=True,ensure_ascii=False).encode('utf-8')).hexdigest()
+        entries.append((key,label))
+    return entries
+
+def _prefix_saved():
+    state = _rj(_notice_path('rule_prefix'),{})
+    values = state.get('confirmed') if isinstance(state,dict) else None
+    if not isinstance(values,list): return set()
+    return {v for v in values if isinstance(v,str) and re.fullmatch('[a-f0-9]{64}',v)}
+
+def _prefix_save(seen):
+    return _atomic_json(_notice_path('rule_prefix'),{'confirmed':sorted(seen)})
+
+def _prefix_current(entries):
+    # 只在拿到可靠的规则列表后清除已经消失的规则，删除后再添加也会重新提醒。
+    with CHOICE_LOCK:
+        saved = _prefix_saved()
+        current = saved.intersection(k for k,_ in entries)
+        if saved!=current: _prefix_save(current)
+        return current
+
+def _emit_prefix(o, entries, rows, seen):
+    pending = [label for key,label in entries if key not in seen]
+    visible = pending or [label for _,label in entries]
+    text = '。'.join(visible[:5])
+    if len(visible)>5: text += f'。另有 {len(visible)-5} 条，详见本机规则清单'
+    text += '。只匹配列出的完整域名，未抢先匹配 Claude 的 5 个域名。配置和内核一致，实际路线另行检查。'
+    if not pending: text += '已确认，规则变化时会重新提醒。'
+    checklist = [('已确认' if k in seen else '精确域名',s) for k,s in entries]
+    detail = evidence(text, '查看规则清单', ['状态','检查内容'], checklist + rows)
+    detail.prefix_source = (entries,rows)
+    detail.review['prefixActions'] = [
+        dict(id=secrets.token_hex(16),label=label,seen=key in seen) for key,label in entries]
+    if pending:
+        o.say(None, '规则顺序与模板不同，未发现抢先匹配', detail, code='RULE-PREFIX-NOTICE')
+    else:
+        o.say(True, PREFIX_OK, detail)
 
 def rules8(o, EXIT, live=None):
     # C1：通用版提示词配的 9 条规则（12-12 加了 PROCESS-NAME,Claude.exe），顺序和内容都要对
@@ -1044,8 +1100,10 @@ def rules8(o, EXIT, live=None):
     cn = [i for i, r in enumerate(R) if r[2].upper() == 'DIRECT' and (r[0] == 'RULE-SET' or (r[0] == 'GEOSITE' and r[1].lower() == 'cn') or (r[0] == 'GEOIP' and r[1].upper() == 'CN'))]
     bad, good, badc = [], [], []   # badc：每种原因的编号
     # ① 只对两份规则一致且可证明无关的精确直连规则作区分，保留后续全部路线实测。
-    check_target = direct_target_lookup() if live is not None else None
-    prefix, conflict, unknown, extras, missing = domain_prefix(R, EXIT, check_target=check_target)
+    targets = {}
+    check_target = direct_target_lookup(targets) if live is not None else None
+    prefix, conflict, unknown, found, missing = domain_prefix(R, EXIT, check_target=check_target)
+    extras = [label for _,label in found]
     if live is not None:
         actual, risks, uncertain, _, _ = domain_prefix(live, EXIT, True, check_target)
         conflict.extend(risks)
@@ -1069,9 +1127,7 @@ def rules8(o, EXIT, live=None):
         if unknown:
             o.stopped = PREFIX_STOP
             notice = preview(unknown) + '。请核对规则后重新完整体检。'
-        elif extras:
-            notice = preview(extras) + '。只匹配列出的完整域名，未抢先匹配 Claude 的 5 个域名。配置和内核一致，实际路线另行检查。'
-        else:
+        elif not extras:
             good.append('①Claude 5 个域名走指定出口，前面没有冲突')
     lim = geo if geo >= 0 else len(R)
     lan = ['10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']
@@ -1111,20 +1167,23 @@ def rules8(o, EXIT, live=None):
     mg = merge_exit() if bad else ''
     names = f'。出口组的名字：扩展配置里叫「{mg}」，正在用的规则里叫「{EXIT}」' if mg and EXIT and mg != EXIT else ''
     rows = [('冲突',x) for x in conflict] + [('待核查',x) for x in unknown]
-    if notice and not unknown: rows.extend(('精确域名',x) for x in extras)
     rows.extend(('需核对',x) for x in bad if not (conflict and x.startswith('①第 ')))
     rows.extend(('符合',x) for x in good)
     def checked(text):
         return evidence(text, '查看规则清单', ['状态', '检查内容'], rows)
     if bad:
         o.say(False, '规则 9 条顺序和内容都对', checked('不对的：' + '；'.join(bad) + '。请先核对以上规则。对的：' + '；'.join(good) + names), code=['RULE-ORDER'] + badc)
-    elif not notice:
-        o.say(True, '规则 9 条顺序和内容都对', checked('；'.join(good)), code='RULE-ORDER')
     if notice:
-        if unknown:
-            o.say(None, '前置规则影响没查到', checked(notice), code='RULE-PREFIX-UNKNOWN')
-        else:
-            o.say(None, '规则顺序与模板不同，未发现抢先匹配', checked(notice), code='RULE-PREFIX-NOTICE')
+        o.say(None, '前置规则影响没查到', checked(notice), code='RULE-PREFIX-UNKNOWN')
+    elif not missing and not conflict and not unknown and live is not None:
+        # 只确认前置例外。其他检查失败时，原红项已独立保留。
+        entries = _prefix_entries(found, EXIT, y, targets) if found else []
+        seen = _prefix_current(entries)
+        if entries:
+            _emit_prefix(o,entries,rows,seen)
+            return
+    if not bad and not notice:
+        o.say(True, '规则 9 条顺序和内容都对', checked('；'.join(good)), code='RULE-ORDER')
 
 def node_of(chain):
     # 链路里真正出去的那个节点：有前置（dialer-proxy）时是「前置:」前面那个
@@ -5860,6 +5919,30 @@ class Api:
             for section in ('quick','deep'):
                 r=self.res.get(section) or {}
                 lines=r.get('lines') or []
+                found = next(((j,n,action) for j,(_,_,detail) in enumerate(lines)
+                              for n,action in enumerate(getattr(detail,'review',{}).get('prefixActions',()))
+                              if action['id']==ident),None)
+                if found:
+                    idx,pos,action=found
+                    kind,name,b=lines[idx]
+                    if (section!='quick' or not r.get('done') or r.get('cancelled') or r.get('skipped')
+                            or self.busy in ('quick','recheck') or getattr(self,'dbusy',False)
+                            or (self.res.get('browser') or {}).get('cancelled')
+                            or 'route' in (r.get('rf') or {}) or 'route' in getattr(self,'rq',[])
+                            or not ((kind=='note' and codes(name)==['RULE-PREFIX-NOTICE'])
+                                    or (kind=='ok' and name==PREFIX_OK))): return stale
+                    entries,rows=b.prefix_source
+                    key=entries[pos][0]
+                    saved=_prefix_saved()
+                    if action['seen']!=(key in saved): return stale
+                    if action['seen']: saved.remove(key)
+                    else: saved.add(key)
+                    if not _prefix_save(saved): return failed
+                    def replace(*row): lines[idx]=row
+                    _emit_prefix(Out(replace),entries,rows,saved)
+                    self.recalc(section)
+                    self.ver+=1
+                    break
                 idx=next((j for j,(_,_,b) in enumerate(lines) if getattr(b,'review',{}).get('noticeId')==ident),None)
                 if idx is None: continue
                 kind,name,b=lines[idx]
