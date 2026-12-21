@@ -170,6 +170,12 @@ button{font:inherit}
 #dcard .dpw.dayMeter .dpb{flex:none;width:100%}
 #dcard .tl .cnt b{white-space:normal;font-size:12px}
 #dcard .tl.bad .cnt b{color:var(--bad)}
+.ruleFocus{display:flex;align-items:center;gap:9px;max-width:100%;padding:5px 9px;margin-top:5px;border:1px solid #f0d298;border-radius:7px;color:#814609;background:#fffaee;cursor:pointer;text-align:left;font-size:13px;line-height:1.4}
+.ruleFocus.bad{background:#fff4f2;border-color:#f5c4bf;color:#aa2826}
+.ruleFocus strong,.ruleFocus span{white-space:nowrap;flex:none}
+.ruleFocus b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;color:var(--ink)}
+.ruleFocus:hover,.ruleFocus:focus-visible{border-color:currentColor}
+.dbox .dr .j .ruleLine{display:block;font-size:14px;font-weight:600;color:var(--ink);margin:4px 0;overflow-wrap:anywhere}
 .tl .cnt{display:flex;align-items:center;gap:8px;margin-top:6px}.cbar{flex:1;height:5px;border-radius:99px;background:#e6eaf2;overflow:hidden}.cbar i{display:block;height:100%;border-radius:99px;background:#12a05c;transition:width .5s}.cbar i.note{background:#c97a10}.cbar i.bad{background:#d63b3b}.tl .cnt b{font-weight:600;font-size:12px;color:var(--ink);min-width:34px;text-align:right}
 .upd{margin-bottom:12px;background:#eaf1ff;border:1px solid #b9cdfb;border-radius:10px;padding:8px 13px;font-size:13px;color:#1b3f9c;display:flex;align-items:center;gap:10px}.upd a{margin-left:auto;font-weight:600;color:var(--blue);cursor:pointer}
 .stpr.cmp{margin:8px 18px 0!important;gap:6px;flex-wrap:wrap}.stpr.cmp .sn{flex:0 1 auto;flex-direction:row;gap:5px;border:1px solid var(--line);border-radius:14px;padding:3px 10px 3px 4px;background:#fff}
@@ -1030,7 +1036,35 @@ const DSH=[[/无插件|裸测/,'裸测WebRTC'],[/插件/,'WebRTC插件'],[/探�
 function dshort(t){t=String(t).replace(/^[A-H]\d+ /,'');for(const [r,l] of DEX)if(r.test(t))return l;for(const [r,l] of DSH)if(r.test(t))return l;t=t.replace(/[（(].*$/,'').trim();const w=t.match(/^[A-Za-z][A-Za-z0-9.\-]*/);return w?(w[0].length>=5?w[0].slice(0,14):t.slice(0,w[0].length+4).trim()):t.slice(0,5)}   // 12-15：英文单词不截半个
 const DSTEP={a:'Clash 设置',guard:'断网开关',route:'走哪条路',leak:'防漏 IP',ip:'出口 IP',chrome:'Chrome',browser:'Chrome'};
 let DDAY=[],DWAS=false,DFIN=0,DCALLS=[];
-function showCalls(ck){const L=DCALLS.filter(c=>!ck||c[0]===ck);if(!L.length)return;drShow(ck==='bad'?`不合格的 ${L.length} 项`:ck==='note'?`提醒 ${L.length} 项`:'要看的几项','',L.map(([k,n,i])=>`<div class="dr"><span class="dot ${k}"></span><div><div><b>${esc(n)}</b>　${esc(rfT(i[1]))}</div>${i[2]?`<div class="j">${esc(i[2])}</div>`:''}${reviewActions(i)}</div></div>`).join(''))}
+// 处理台快照只保留前五个字段。规则摘要与本地详情、报告预览使用相同文本。
+function ruleLines(i){
+  if(!/^(规则顺序与模板不同，未发现抢先匹配|前置规则影响没查到|规则顺序或内容不对)$/.test(i[1]))return [];
+  return String(i[2]||'').match(/第 \d+ 条 · [^。；\n]+? → [^。；\n]+/g)||[];
+}
+function detailText(i){
+  let text=String(i[2]||''),html='';
+  for(const line of ruleLines(i)){
+    const j=text.indexOf(line);
+    if(j<0)continue;
+    const lead=text.slice(0,j);
+    if(lead!=='不对的：①')html+=esc(lead);
+    html+=`<b class="ruleLine">${esc(line)}</b>`;
+    text=text.slice(j+line.length).replace(/^。/,'');
+  }
+  return html+esc(text);
+}
+function ruleFocus(rows){
+  const n=rows.findIndex(r=>r.id==='route');
+  if(n<0)return '';
+  const its=rows[n].items;
+  const j=its.findIndex(i=>/^(note|bad)$/.test(i[0])&&ruleLines(i).length);
+  if(j<0)return '';
+  const it=its[j],lines=ruleLines(it),bad=it[0]==='bad';
+  const tag=bad?'规则冲突':it[1]==='前置规则影响没查到'?'规则待核查':'额外规则 · 未发现冲突';
+  const more=lines.length>1?'查看全部':'查看详情';
+  return `<button type="button" class="ruleFocus${bad?' bad':''}" data-dd="${n}" data-di="${j}" title="${esc(it[2])}"><strong>${tag}</strong><b>${esc(lines[0])}</b><span>${more} ›</span></button>`;
+}
+function showCalls(ck){const L=DCALLS.filter(c=>!ck||c[0]===ck);if(!L.length)return;drShow(ck==='bad'?`不合格的 ${L.length} 项`:ck==='note'?`提醒 ${L.length} 项`:'要看的几项','',L.map(([k,n,i])=>`<div class="dr"><span class="dot ${k}"></span><div><div><b>${esc(n)}</b>　${esc(rfT(i[1]))}</div>${i[2]?`<div class="j">${detailText(i)}</div>`:''}${reviewActions(i)}</div></div>`).join(''))}
 function formatDuration(x){
   if(!Number.isFinite(x)||x<0)return '';
   if(x<.1)return '不足 0.1 秒';
@@ -1119,6 +1153,7 @@ function dailyCard(){
   const rtl=RT?`<div class="rtl" title="Claude 走这条路（用 ${esc(RT.probe||'')} 代替 Claude 探的路，不碰 Claude）"><span class="n"><b>你的电脑</b></span>`+RT.hops.map(([t,v])=>`<i>→</i><span class="n"><b>${esc(t)}</b>${esc(v)}</span>`).join('')+`<i>→</i>`+(RX?`<span class="n ex"><b>出口</b>${esc(RX.ip||'')} · ${esc(RX.loc||'')}</span>`:`<span class="n wt"><b>出口</b>${run?'探路中…':'?'}</span>`)+`</div>`:run?`<div class="rtl"><span class="n"><b>你的电脑</b></span><i>→</i><span class="n wt"><b>路线</b>探路后显示…</span></div>`:'';   // 12-14 用户报：结论卡先矮后高，路线没出来时先占一行
   let h=`<div class="vc ${cls}" id="dcard"><div class="hero"><div class="badge">${run?'·':{ok:'✓',bad:'✗',na:'?'}[cls]}</div><div style="min-width:0;flex:1"><div class="vw">${word}</div>`+
     `<div class="ipb" style="font:700 22px/1.3 'Microsoft YaHei UI','Segoe UI',sans-serif">${run?`正在：${esc(cur?nm(cur.id).replace(/^\S+ /,''):fin?'汇总结果':'准备中')}`:bad?`${bad} 段有问题，先按红色的改`:doneN<6?(qs?`体检停下了：${esc(qs)}，先别用 Claude`:bs?`Chrome 检查停下了：${esc(bs)}`:doneN===5&&!m.browser?'Chrome 还没查完，再查一次':'有几段没查到，再查一次'):miss&&warns.every(w=>!MISS.test(w[1][1])||RF.test(w[1][1]))?`有 ${new Set(warns.filter(w=>RF.test(w[1][1])).map(w=>w[1][3])).size} 项重查没做成，再重查一次`:miss?`有 ${miss} 项没查到${canRe()?'，重查这几项就行':'，等一会儿再查一次'}`:'这台电脑能放心用 Claude'}</div>${rtl}${run&&!fin&&S.status&&S.dpct==null?`<div class="wh" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%">${esc(S.status.replace(/^👉 /,''))}</div>`:''}${run&&(S.dpct!=null||fin)?`<div class="dpw dayMeter"><div class="dpb"><i data-k="daily" style="width:${fin?100:S.dpct}%"></i></div><div class="dpt">${fin?'查完了，正在出结果…':esc(dayMeterText())}</div></div>`:!run&&doneN?`<div class="dpw"><div class="dpt" style="color:#6b7385;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${dsecs()}${doneN<6?` · <b style="color:var(--note)">${doneN}/6 段查完</b>`:''}${fails.length?` · <a class="gocalls" data-ck="bad" style="color:var(--bad);font-weight:700;cursor:pointer">${fails.length} 项不合格（点看）</a>`:''}${warns.length?` · <a class="gocalls" data-ck="note" style="color:var(--note);font-weight:700;cursor:pointer">${warns.length} 条提醒（点看）</a>`:''}</div></div>`:''}`+
+    (run?'':ruleFocus(rows))+
     (()=>{if(run||!canRe())return '';if(S.rq.length)return reProg();const us=[...new Set(warns.filter(w=>MISS.test(w[1][1])&&w[1][3]).map(w=>w[1][3]))];return miss&&us.length&&!bad?`<div style="margin-top:6px"><button class="reb all" id="reMiss" data-re="${esc(us.join('|'))}">${warns.some(w=>RF.test(w[1][1]))?'再重查这':'只重查没查到的'} ${us.length} 项</button></div>`:''})()+
     `</div></div>`;
   // 12-14 用户：「查完了又超过了下方的显示空间，根治」→ 有红/黄时不再加一行色块和一个黄色列表（版式固定），列表放到点开的弹窗里
@@ -1251,7 +1286,7 @@ function drBody(n,hi){const r=DDAY[n],HI=String(hi).split(',').map(Number);
   const top=un.length>1?`<div class="rl"><button class="reb all" data-re="${esc(un.join('|'))}" ${un.every(u=>S.rq.includes(u))||S.dbusy||(S.busy&&S.busy!=='recheck')?'disabled':''}>只重查没查到的 ${un.length} 项</button></div>`:'';
   const go=canRe()&&r.id==='browser'&&(sec('browser')||{}).blocked&&!S.busy&&!S.dbusy&&!(sec('quick')||{}).fails?'<div class="rl"><button class="reb all" data-chr="1">接着查 Chrome（约 2 分钟，会打开测试窗口）</button></div>':'';
   const buttons=jobsFor(view).map(j=>`<div class="stopBar"><span>${j.stopping?'正在收尾…':'检查进行中'}</span>${stopButton(j)}</div>`).join('');
-  return buttons+(canRe()&&S.rq.length?reProg(r.items):'')+top+go+(r.items.length?r.items.map((i,j)=>`<div class="dr${HI.includes(j)?' hit':''}"><span class="dot ${canRe()&&i[3]&&S.rq.includes(i[3])?'':{ok:'ok',note:'note',bad:'bad'}[i[0]]||''}"></span><div style="flex:1;min-width:0"><div>${esc(rfT(i[1]))}${i[4]?`<span class="ret">${esc(i[4])} 重查过</span>`:''}</div>${i[2]?`<div class="j">${esc(i[2])}</div>`:''}${reviewActions(i)}</div>${reBtn(i)}</div>`).join(''):`<div class="rl">还没查。这一段会查：</div>`+(CHK[r.id]||[]).map(t=>`<div class="dr"><span class="dot"></span><div class="j">${esc(t)}</div></div>`).join(''))}
+  return buttons+(canRe()&&S.rq.length?reProg(r.items):'')+top+go+(r.items.length?r.items.map((i,j)=>`<div class="dr${HI.includes(j)?' hit':''}"><span class="dot ${canRe()&&i[3]&&S.rq.includes(i[3])?'':{ok:'ok',note:'note',bad:'bad'}[i[0]]||''}"></span><div style="flex:1;min-width:0"><div>${esc(rfT(i[1]))}${i[4]?`<span class="ret">${esc(i[4])} 重查过</span>`:''}</div>${i[2]?`<div class="j">${detailText(i)}</div>`:''}${reviewActions(i)}</div>${reBtn(i)}</div>`).join(''):`<div class="rl">还没查。这一段会查：</div>`+(CHK[r.id]||[]).map(t=>`<div class="dr"><span class="dot"></span><div class="j">${esc(t)}</div></div>`).join(''))}
 function drWire(){document.querySelectorAll('#drill [data-re]').forEach(e=>e.onclick=()=>recheck(e.dataset.re.split('|')));
   document.querySelectorAll('#drill [data-chr]').forEach(e=>e.onclick=()=>recheck(['probe'],true))}
 function drDay(n,hi){const r=DDAY[n];if(!r)return;const nm=(DAILY.find(x=>x[0]===r.id)||[])[2]||'';

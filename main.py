@@ -10,7 +10,7 @@ from functools import wraps
 
 import ipaddress
 from contextlib import contextmanager
-VERSION = 'v4.9.21'
+VERSION = 'v4.9.22'
 NOT_EXIT_IPS = []          # 出口 IP 不能是这些（比如 VPS 的 IP）；不填就只查是不是海外
 DNS_SITES_MAX = 60         # DNS 泄露测试网站最多等的秒数（从开跑算起）
 SLOW_MS = 1500             # Claude（经出口）测速超过这个毫秒数算慢（12-12：平时 270–490ms，取约 3 倍）
@@ -907,10 +907,45 @@ def merge_exit():
 PREFIX_STOP = '前置规则影响没查到，暂停探路和浏览器实测'
 
 
+# 报告只带与提醒有关的规则摘要。不要拼入整条配置、附加参数或内核对象。
+def rule_label(value):
+    if not value: return '未读到'
+    if (len(value) > 128 or re.search(r'[\x00-\x1f\x7f:/\\@?=#<>\[\]{}|%&"`〔〕。→\u202a-\u202e\u2066-\u2069]', value)
+            or re.search(r'(?i)(?:\d{1,3}\.){3}\d{1,3}|[a-z0-9_]{28,}|[0-9a-f]{8}-(?:[0-9a-f-]{4,}-){3}[0-9a-f]{12}|(?:token|password|passwd|secret|api[-_]?key)\b', value)):
+        return '已隐藏'
+    return mask(value)
+
+
+def rule_brief(i, t, host, target, direct=False):
+    """只显示实际读到的匹配项与目标。目标名不证明业务用途或配置来源。"""
+    kind = {'DOMAIN':'', 'DOMAINSUFFIX':'域名后缀 ', 'DOMAINKEYWORD':'域名关键词 ',
+            'RULESET':'规则集 ', 'PROCESSNAME':'程序 ', 'GEOSITE':'域名列表 ', 'GEOIP':'IP 地区 '}.get(t)
+    if kind is not None:
+        match = kind + rule_label(host)
+    elif t == 'MATCH':
+        match = '全部流量'
+    else:
+        match = (rule_label(t) if t else '类型未读到') + '（匹配内容未展开）'
+    dest = rule_label(target)
+    if direct or target == 'DIRECT': dest += '（直连）'
+    elif target in ('REJECT', 'REJECT-DROP'): dest += '（拒绝）'
+    return f'第 {i} 条 · {match} → {dest}'
+
+
+def prefix_difference(config, active):
+    for i in range(max(len(config), len(active))):
+        a = config[i] if i < len(config) else None
+        b = active[i] if i < len(active) else None
+        if a != b:
+            def describe(rule):
+                return rule_brief(i+1, *rule) if rule else f'第 {i+1} 条 · 没有对应项'
+            return f'配置与内核不一致。内核中的{describe(b)}。配置中的{describe(a)}'
+
+
 def direct_target_lookup():
     # 按本轮内核对象的实际类型核实别名。组当前选中 DIRECT 也不等于固定直连。
     proxies = None
-    def is_direct(name):
+    def check_target(name):
         nonlocal proxies
         if proxies is None:
             try:
@@ -919,14 +954,19 @@ def direct_target_lookup():
             except Exception:
                 proxies = {}
         item = proxies.get(name)
-        return (isinstance(item, dict) and item.get('name', name) == name
-                and item.get('type') in ('Direct', 'DIRECT')
-                and not any(item.get(k) for k in ('all','now','dialer-proxy','dialerProxy','disabled')))
-    return is_direct
+        if not isinstance(item, dict): return '内核没有返回该目标的类型，无法确认去向'
+        if item.get('name', name) != name: return '内核返回的目标名称与规则不一致'
+        if item.get('disabled'): return '目标已停用，无法核实去向'
+        if item.get('all') or item.get('now') or item.get('type') in ('Selector','URLTest','Fallback','LoadBalance'):
+            return '目标是可切换的代理组，不能确认它始终直连'
+        if item.get('dialer-proxy') or item.get('dialerProxy'): return '目标还经过其他代理，无法确认最终去向'
+        if item.get('type') not in ('Direct', 'DIRECT'): return '内核未确认该目标为固定直连'
+        return ''
+    return check_target
 
 
-def domain_prefix(rules, exit_group, live=False, is_direct=None):
-    """只分析覆盖五个域名之前的规则。返回可比较的顺序、确定的冲突和无法判定的原因。"""
+def domain_prefix(rules, exit_group, live=False, check_target=None):
+    """只分析覆盖五个域名之前的规则。用于对照的原始值与显示用的脱敏说明分开。"""
     pending = set(CLAUDE5)
     protected = set(CLAUDE_HOSTS + CLAUDE_PAGE_HOSTS + PROBE_HOSTS + ('www.google.com', 'ipinfo.io'))
     prefix, conflicts, unknown, extras = [], [], [], []
@@ -934,30 +974,32 @@ def domain_prefix(rules, exit_group, live=False, is_direct=None):
         if not pending: break
         if live:
             if not isinstance(rule, dict):
+                prefix.append(('', '', ''))  # 保留行号，避免后续规则错位
                 unknown.append(f'第 {i} 条内核规则无法读取')
                 continue
             t, host, target = (str(rule.get(k) or '') for k in ('type', 'payload', 'proxy'))
             extra = rule.get('extra') or {}
             if not isinstance(extra, dict) or rule.get('disabled') or extra.get('disabled'):
-                unknown.append(f'第 {i} 条内核规则被停用或状态不明')
+                prefix.append((t.upper().replace('-', ''), host.lower(), 'DIRECT' if target=='Direct' else target))
+                unknown.append(rule_brief(i, t.upper().replace('-', ''), host, target) + '。内核规则已停用或状态不明')
                 if t.upper().replace('-', '') == 'DOMAINSUFFIX': pending.discard(host.lower())
                 continue
         else:
             t, host, target, options, raw = rule
-            if options: unknown.append(f'第 {i} 条带有附加条件')
+            if options: unknown.append(rule_brief(i, t.replace('-', ''), host, target) + '。配置带有额外条件，需核对')
         t, host = t.upper().replace('-', ''), host.lower()
         if target in ('Direct','DIRECT'): target = 'DIRECT'
         prefix.append((t, host, target))
         to_exit = bool(exit_group and target == exit_group and target.upper() not in ('DIRECT','PASS','REJECT','REJECT-DROP'))
         if t == 'DOMAINSUFFIX' and host in pending:
-            if not to_exit: conflicts.append(f'第 {i} 条 {host} 未指向指定出口')
+            if not to_exit: conflicts.append(rule_brief(i, t, host, target) + '。受保护域名未指向指定出口')
             pending.remove(host)
             continue
         if t in ('DOMAIN','DOMAINSUFFIX') and to_exit:
-            if not host: unknown.append(f'第 {i} 条缺少匹配域名')
+            if not host: unknown.append(rule_brief(i, t, host, target) + '。缺少匹配域名')
             continue
         if not target or not t:
-            unknown.append(f'第 {i} 条缺少规则类型或去向')
+            unknown.append(rule_brief(i, t, host, target) + '。缺少规则类型或去向')
             continue
         overlap = any(host == d or host.endswith('.'+d) for d in pending | protected)
         if t == 'DOMAINSUFFIX':
@@ -967,13 +1009,22 @@ def domain_prefix(rules, exit_group, live=False, is_direct=None):
         elif t != 'DOMAIN':
             overlap = t == 'MATCH'
         if overlap and not to_exit and target.upper() != 'PASS':
-            conflicts.append(f'第 {i} 条 {t} 会抢先匹配受保护域名或探路网站，去向不是指定出口')
-        elif (t == 'DOMAIN' and not overlap and len(host) <= 253
-              and re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}', host)
-              and (target == 'DIRECT' or (is_direct and is_direct(target)))):
-            extras.append(i)
+            conflicts.append(rule_brief(i, t, host, target) + '。会抢先匹配受保护域名或探路网站，未指向指定出口')
         else:
-            unknown.append(f'第 {i} 条 {t} 的匹配范围或去向需核查')
+            if t != 'DOMAIN' or overlap:
+                why = '无法排除对受保护域名或探路网站的影响'
+            elif len(host) > 253 or not re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}', host):
+                why = '无法确认这是有效的精确域名'
+            elif target == 'DIRECT':
+                why = ''
+            elif check_target is None:
+                why = '未读到内核规则，无法核实目标'
+            else:
+                why = check_target(target)
+            if why:
+                unknown.append(rule_brief(i, t, host, target) + '。' + why)
+            else:
+                extras.append(rule_brief(i, t, host, target, direct=True))
     if pending: unknown.append('未确认以下域名的有效规则 ' + '、'.join(sorted(pending)))
     return prefix, conflicts, unknown, extras, pending
 
@@ -993,28 +1044,33 @@ def rules8(o, EXIT, live=None):
     cn = [i for i, r in enumerate(R) if r[2].upper() == 'DIRECT' and (r[0] == 'RULE-SET' or (r[0] == 'GEOSITE' and r[1].lower() == 'cn') or (r[0] == 'GEOIP' and r[1].upper() == 'CN'))]
     bad, good, badc = [], [], []   # badc：每种原因的编号
     # ① 只对两份规则一致且可证明无关的精确直连规则作区分，保留后续全部路线实测。
-    is_direct = direct_target_lookup() if live is not None else None
-    prefix, conflict, unknown, extras, missing = domain_prefix(R, EXIT, is_direct=is_direct)
+    check_target = direct_target_lookup() if live is not None else None
+    prefix, conflict, unknown, extras, missing = domain_prefix(R, EXIT, check_target=check_target)
     if live is not None:
-        actual, risks, uncertain, _, _ = domain_prefix(live, EXIT, True, is_direct)
+        actual, risks, uncertain, _, _ = domain_prefix(live, EXIT, True, check_target)
         conflict.extend(risks)
         unknown.extend(uncertain)
-        if actual != prefix: unknown.append('生成配置与内核生效规则不一致')
+        if actual != prefix: unknown.insert(0, prefix_difference(prefix, actual))
     elif extras:
-        unknown.append('没有内核生效规则可供比对')
+        unknown.extend(x + '。未读到内核规则，无法比对' for x in extras)
+    # 摘要和附带界面共用相同的脱敏内容。完整清单按条展开，超长列表不挤占整份报告。
+    def preview(lines):
+        return '。'.join(lines[:5]) + (f'。另有 {len(lines)-5} 条，详见本机规则清单' if len(lines)>5 else '')
+    conflict = list(dict.fromkeys(conflict))
+    unknown = list(dict.fromkeys(unknown))
     notice = ''
     if missing:
         bad.append('①缺少 ' + '、'.join(sorted(missing)))
         badc.append('RULE-CLAUDE-DOMAINS')
     if conflict:
-        bad.append('①' + '，'.join(dict.fromkeys(conflict)))
+        bad.append('①' + preview(conflict))
         badc.append('RULE-CLAUDE-CONFLICT')
     if not missing and not conflict:
         if unknown:
             o.stopped = PREFIX_STOP
-            notice = '①' + '，'.join(dict.fromkeys(unknown)) + '。请先核查，重新完整体检后再使用'
+            notice = preview(unknown) + '。请核对规则后重新完整体检。'
         elif extras:
-            notice = '①第 ' + '、'.join(map(str, extras)) + ' 条是无关域名的精确直连规则。配置和内核顺序一致，5 个域名仍指向指定出口，实际路线另查'
+            notice = preview(extras) + '。只匹配列出的完整域名，未抢先匹配 Claude 的 5 个域名。配置和内核一致，实际路线另行检查。'
         else:
             good.append('①Claude 5 个域名走指定出口，前面没有冲突')
     lim = geo if geo >= 0 else len(R)
@@ -1054,7 +1110,10 @@ def rules8(o, EXIT, live=None):
     if not ok8: badc.append('RULE-MATCH-REJECT')
     mg = merge_exit() if bad else ''
     names = f'。出口组的名字：扩展配置里叫「{mg}」，正在用的规则里叫「{EXIT}」' if mg and EXIT and mg != EXIT else ''
-    rows = [('需核对',x) for x in bad] + ([('待核查' if unknown else '提醒',notice)] if notice else []) + [('符合',x) for x in good]
+    rows = [('冲突',x) for x in conflict] + [('待核查',x) for x in unknown]
+    if notice and not unknown: rows.extend(('精确域名',x) for x in extras)
+    rows.extend(('需核对',x) for x in bad if not (conflict and x.startswith('①第 ')))
+    rows.extend(('符合',x) for x in good)
     def checked(text):
         return evidence(text, '查看规则清单', ['状态', '检查内容'], rows)
     if bad:
